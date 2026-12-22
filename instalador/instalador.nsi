@@ -110,6 +110,10 @@ FunctionEnd
     ${If} $R7 <> 0
       System::Call 'user32::PostMessageW(p R7, i 0x10, p 0, p 0)'
     ${EndIf}
+    FindWindow $R7 "LastPickBandeja" "" ; com a janela fechada, o app fica na bandeja
+    ${If} $R7 <> 0
+      System::Call 'user32::PostMessageW(p R7, i 0x10, p 0, p 0)'
+    ${EndIf}
   ${EndIf}
 !macroend
 !insertmacro FECHAR ""
@@ -181,8 +185,8 @@ Section "Atalho na área de trabalho" MESA
   CreateShortcut "$DESKTOP\${NOME}.lnk" "$INSTDIR\LastPick.exe"
 SectionEnd
 
-Section /o "Abrir junto com o Windows" INICIO
-  WriteRegStr HKCU "${INICIAR}" "LastPick" '"$INSTDIR\LastPick.exe"'
+Section /o "Abrir com o Windows, na bandeja" INICIO
+  WriteRegStr HKCU "${INICIAR}" "LastPick" '"$INSTDIR\LastPick.exe" --bandeja'
 SectionEnd
 
 ; O que ficou desmarcado sai, também quando se instala por cima.

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -85,9 +86,13 @@ func alreadyOpen() bool {
 	if _, _, e := pMutex.Call(0, 0, uintptr(unsafe.Pointer(n))); e != syscall.ERROR_ALREADY_EXISTS {
 		return false
 	}
-	c, _ := syscall.UTF16PtrFromString("webview")
-	t, _ := syscall.UTF16PtrFromString("Last Pick")
-	if h, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(t))); h != 0 {
+	if startHidden() {
+		return true
+	}
+	if h, _, _ := user32.NewProc("FindWindowW").Call(u16(trayClass), 0); h != 0 {
+		user32.NewProc("AllowSetForegroundWindow").Call(^uintptr(0))
+		user32.NewProc("PostMessageW").Call(h, wmShow, 0, 0)
+	} else if h := myWindow(); h != 0 {
 		user32.NewProc("ShowWindow").Call(h, 9)
 		user32.NewProc("SetForegroundWindow").Call(h)
 	} else {
@@ -96,7 +101,40 @@ func alreadyOpen() bool {
 	return true
 }
 
-func window(url, dir string) {
+// window mostra a janela e, quando ela fecha, deixa o app na bandeja até a pessoa sair.
+func window(url, dir string, a *App) {
+	fixAutoStart()
+	hidden, icon := startHidden(), startTray(a)
+	defer removeTray()
+	for first := true; ; first = false {
+		if !first || !hidden || !icon {
+			openWindow(url, dir, icon)
+		}
+		a.mu.Lock()
+		stay := icon && !a.cfg.NoTray && !quitting.Load()
+		told := a.cfg.UI["bandeja"] != ""
+		if stay && !told && !(first && hidden) {
+			a.cfg.UI["bandeja"] = "1"
+			a.saveConfig()
+		}
+		a.mu.Unlock()
+		if !stay {
+			return
+		}
+		if !told && !(first && hidden) {
+			balloon("O Last Pick continua aqui", "Ele segue juntando partidas do seu elo. Para fechar de vez, clique com o botão direito no ícone e escolha Sair.", "")
+		}
+		go a.save()
+		debug.FreeOSMemory()
+		select {
+		case <-openCh:
+		case <-quitCh:
+			return
+		}
+	}
+}
+
+func openWindow(url, dir string, icon bool) {
 	scale := 1.0
 	if pDpi.Find() == nil && pGetDpi.Find() == nil {
 		pDpi.Call(^uintptr(3)) // por monitor, v2
@@ -129,10 +167,14 @@ func window(url, dir string) {
 			user32.NewProc("ShowWindow").Call(h, 0)
 		}
 		exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-		alert("O WebView2 não foi encontrado, então abri o app no navegador. Feche esta mensagem só quando terminar de usar.")
+		if icon {
+			balloon("Last Pick aberto no navegador", "O WebView2 não foi encontrado. O app continua aqui na bandeja.", "")
+		} else {
+			alert("O WebView2 não foi encontrado, então abri o app no navegador. Feche esta mensagem só quando terminar de usar.")
+		}
 		return
 	}
-	defer w.Destroy()
+	defer closeWebView(w)
 	w.SetSize(fit(980*scale, sw), fit(640*scale, sh), webview2.HintMin)
 	titleBar("#0d1a21")
 	w.Navigate(url)

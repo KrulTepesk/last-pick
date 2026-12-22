@@ -27,10 +27,17 @@ Confere 'o app corrige a versao em Aplicativos' ((Get-ItemProperty $chave).Displ
 Remove-Item Env:LASTPICK_AUTOTESTE
 
 Remove-Item $mesa
+# fecha a janela: o app fica na bandeja, e o instalador precisa fechar mesmo assim
+$p.CloseMainWindow() | Out-Null
+Start-Sleep 4
+Confere 'continua na bandeja ao fechar a janela' (-not $p.HasExited)
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' LastPick "`"$exe`""
 Confere 'instalou por cima com o app aberto' ((Roda $inst '/S') -eq 0)
 Confere 'fechou o app antes' $p.WaitForExit(2000)
 Confere 'usou a mesma pasta' ((Get-ItemProperty $chave).InstallLocation -eq $pasta)
 Confere 'manteve as escolhas de atalho' ((Test-Path $menu) -and -not (Test-Path $mesa))
+
+Confere 'abrir com o Windows usa a bandeja' ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').LastPick -eq "`"$exe`" --bandeja")
 
 Set-Content "$pasta\meu.txt" 'arquivo da pessoa'
 Roda "$pasta\Desinstalar.exe" '/S' | Out-Null

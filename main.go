@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -46,6 +47,9 @@ func moveOld(old, dir string) string {
 	return old
 }
 
+// startHidden diz se o Windows abriu o app ao ligar: ele começa só na bandeja.
+func startHidden() bool { return slices.Contains(os.Args[1:], "--bandeja") }
+
 func main() {
 	waitArg()
 	if alreadyOpen() { // antes de tudo: dois ao mesmo tempo gravariam por cima um do outro
@@ -64,6 +68,6 @@ func main() {
 	a.start()
 	noteVersion()
 	go a.upd.loop()
-	window(url, dir)
+	window(url, dir, a)
 	a.save()
 }

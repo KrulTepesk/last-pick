@@ -262,6 +262,7 @@ type Trend struct {
 	Dec   int     `json:"dec"`
 	Lower bool    `json:"lowerIsBetter"`
 	Unit  string  `json:"unit"`
+	Real  bool    `json:"real"` // a diferença dificilmente é só variação entre partidas
 }
 type ChampLine struct {
 	Champ string `json:"champ"`
@@ -281,6 +282,13 @@ type Analysis struct {
 }
 
 const minSample = 5
+
+var needTL = map[string]bool{"early": true, "gank": true, "alone": true, "objective": true, "cs": true, "csdrop": true, "bounty": true}
+
+// applies diz se dava para medir este erro na partida.
+func applies(f string, r *Report) bool {
+	return !((needTL[f] && !r.HasTL) || (f == "cs" && r.Role == "S") || (f == "csdrop" && (r.Role == "S" || r.Role == "J")))
+}
 
 func analyze(rs []*Report) Analysis {
 	a := Analysis{N: len(rs), Patterns: []Pattern{}, Avgs: []Avg{}, Trends: []Trend{}, Champs: []ChampLine{}, Hard: []ChampLine{}, Deaths: []Death{}}
@@ -308,11 +316,10 @@ func analyze(rs []*Report) Analysis {
 			a.Deaths = append(a.Deaths, d)
 		}
 	}
-	needTL := map[string]bool{"early": true, "gank": true, "alone": true, "objective": true, "cs": true, "csdrop": true, "bounty": true}
 	for f, w := range hits {
 		of, ow := 0, 0
 		for _, r := range rs {
-			if (needTL[f] && !r.HasTL) || (f == "cs" && r.Role == "S") || (f == "csdrop" && (r.Role == "S" || r.Role == "J")) {
+			if !applies(f, r) {
 				continue
 			}
 			of++
@@ -399,7 +406,12 @@ func analyze(rs []*Report) Analysis {
 			x, n1 := mean(now, f)
 			y, n2 := mean(prev, f)
 			if n1 >= minSample && n2 >= minSample {
-				a.Trends = append(a.Trends, Trend{l, y, x, dec, lower, u})
+				v := func(set []*Report, m float64, n int) float64 {
+					q, _ := mean(set, func(r *Report) (float64, bool) { z, ok := f(r); return (z - m) * (z - m), ok })
+					return q / float64(n-1)
+				}
+				se := math.Sqrt(v(now, x, n1) + v(prev, y, n2))
+				a.Trends = append(a.Trends, Trend{l, y, x, dec, lower, u, se > 0 && math.Abs(x-y) >= 1.64*se})
 			}
 		}
 		add("Mortes por partida", "", 1, true, func(r *Report) (float64, bool) { return float64(r.D), true })

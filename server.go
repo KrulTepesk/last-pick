@@ -72,6 +72,14 @@ func (a *App) serve() (url string, err error) {
 	})
 	api("GET /api/matches", a.apiMatches)
 	api("GET /api/live", a.apiLive)
+	api("GET /api/summary", a.apiSummary)
+	api("POST /api/goal", a.apiGoal)
+	api("POST /api/seen", func(*http.Request) (any, int) { // a janela já abriu o que o aviso pedia
+		a.mu.Lock()
+		a.fresh, a.nav = "", ""
+		a.mu.Unlock()
+		return map[string]bool{"ok": true}, 200
+	})
 	api("POST /api/detect", a.apiDetect)
 	api("POST /api/live/now", a.apiLiveNow)
 	api("POST /api/print", a.apiPrint)
@@ -123,6 +131,7 @@ type msg struct {
 }
 
 func (a *App) apiState(r *http.Request) (any, int) {
+	boot := autoStart()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if selfTest != "" { // usado só na publicação, para provar que a janela abriu e carregou
@@ -154,7 +163,8 @@ func (a *App) apiState(r *http.Request) (any, int) {
 	return map[string]any{"liveId": liveID, "canRead": a.vis != nil, "ready": a.st != nil, "staticError": a.stErr, "version": ver, "hasKey": a.key != "", "keyEnd": tail(a.key), "keyBad": a.keyBad, "error": a.errMsg,
 		"riotId": id, "platform": c.Platform, "tiers": c.Tiers, "collect": c.Collect, "styles": c.Styles, "notes": notes, "ui": maps.Clone(c.UI), "update": a.upd.state(), "model": a.model,
 		"leagues": out, "games": len(a.reports), "syncDone": a.sync.Done, "syncTotal": a.sync.Total, "eloGames": a.ag.games(), "app": appVersion,
-		"sel": a.sel, "client": c.Client, "clientSt": a.clientSt, "noLive": c.NoLive}, 200
+		"sel": a.sel, "client": c.Client, "clientSt": a.clientSt, "noLive": c.NoLive,
+		"noTray": c.NoTray, "noNotify": c.NoNotify, "boot": boot, "fresh": a.fresh, "nav": a.nav, "goal": a.goalView("")}, 200
 }
 
 func (a *App) apiStatic(*http.Request) (any, int) {
@@ -180,6 +190,9 @@ func (a *App) apiConfig(r *http.Request) (any, int) {
 		Styles   Styles            `json:"styles"`
 		NoLive   *bool             `json:"noLive"`
 		Client   *bool             `json:"client"`
+		NoTray   *bool             `json:"noTray"`
+		NoNotify *bool             `json:"noNotify"`
+		Boot     *bool             `json:"boot"`
 		Forget   bool              `json:"forgetKey"`
 		UI       map[string]string `json:"ui"`
 	}
@@ -238,6 +251,17 @@ func (a *App) apiConfig(r *http.Request) (any, int) {
 	}
 	if in.Client != nil {
 		a.cfg.Client = *in.Client
+	}
+	if in.NoTray != nil {
+		a.cfg.NoTray = *in.NoTray
+	}
+	if in.NoNotify != nil {
+		a.cfg.NoNotify = *in.NoNotify
+	}
+	if in.Boot != nil {
+		if err := setAutoStart(*in.Boot); err != nil {
+			return fail("O Windows não deixou mudar isso: " + err.Error())
+		}
 	}
 	for k, v := range in.UI {
 		if len(k) < 20 && len(v) < 40 && len(a.cfg.UI) < 20 {
@@ -314,7 +338,8 @@ func (a *App) apiMatches(r *http.Request) (any, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	rs := a.mine(r.URL.Query().Get("role"), r.URL.Query().Get("ranked") == "1")
-	return map[string]any{"matches": rs, "analysis": analyze(rs), "bench": benchTips(a.ag, rs)}, 200
+	return map[string]any{"matches": rs, "analysis": analyze(rs), "bench": benchTips(a.ag, rs),
+		"weeks": weeks(rs, time.Now()), "pdl": a.lps}, 200
 }
 
 var imgRe = regexp.MustCompile(`^[A-Za-z0-9_./-]+\.(png|svg|jpg)$`)

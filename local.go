@@ -192,7 +192,11 @@ func (a *App) runLocal() {
 		a.mu.Lock()
 		switch {
 		case err != nil && have:
-			a.local, a.lastPick = nil, ""
+			a.local, a.lastPick, a.ended = nil, "", time.Now()
+			select {
+			case a.syncNow <- true:
+			default:
+			}
 			if a.live != nil && a.live.gid == 0 {
 				a.live = nil
 			}
@@ -203,6 +207,9 @@ func (a *App) runLocal() {
 			a.live = a.localLive()
 		}
 		wake := ps != nil
+		if wake && a.live != nil {
+			go a.notify("Partida reconhecida", a.liveTitle(), "live")
+		}
 		a.mu.Unlock()
 		if wake {
 			select {
@@ -549,4 +556,27 @@ func (a *App) runSelect() {
 		}
 		a.mu.Unlock()
 	}
+}
+
+// liveTitle resume a partida em uma frase. Roda com a.mu preso.
+func (a *App) liveTitle() string {
+	name := func(k string) string {
+		if c := a.st.Champs[k]; c != nil {
+			return c.Name
+		}
+		return k
+	}
+	for _, p := range a.live.Players {
+		if !p.Me {
+			continue
+		}
+		s := "Você está de " + name(p.Champ) + ", " + map[string]string{"T": "topo", "J": "selva", "M": "meio", "B": "atirador", "S": "suporte"}[p.Role]
+		for _, q := range a.live.Players {
+			if !q.Ally && q.Role == p.Role {
+				s += ", contra " + name(q.Champ)
+			}
+		}
+		return s + ". Clique para ver runas e os dados de cada um."
+	}
+	return "Clique para ver os campeões e as rotas."
 }

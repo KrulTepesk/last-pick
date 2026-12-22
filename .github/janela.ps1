@@ -1,27 +1,50 @@
-# Abre o programa que vai ser publicado e espera a janela (WebView2) avisar que carregou.
+# Abre o programa que vai ser publicado e confere a janela (WebView2), a bandeja e a saida.
 $ErrorActionPreference = 'Stop'
-New-Item -ItemType Directory -Force prints | Out-Null
 $aviso = Join-Path $env:RUNNER_TEMP 'janela.json'
 $env:LASTPICK_AUTOTESTE = $aviso
 $env:LASTPICK_DIR = Join-Path $env:RUNNER_TEMP 'dados'
-$p = Start-Process ./LastPick.exe -PassThru
-$ok = $false
-for ($i = 0; $i -lt 100 -and -not $ok; $i++) {
-  Start-Sleep 2
-  if ($p.HasExited) { throw "O app fechou sozinho (codigo $($p.ExitCode))" }
-  if (Test-Path $aviso) {
-    try { $r = Get-Content $aviso -Raw | ConvertFrom-Json } catch { continue }
-    $ok = $r.pronto -and $r.janela -like '*Edg/*' -and $r.app -eq $env:VERSAO
-  }
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class W {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 }
-Start-Sleep 3
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$t = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$b = New-Object System.Drawing.Bitmap $t.Width, $t.Height
-[System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
-$b.Save((Join-Path (Get-Location) 'prints/janela.png'))
-if (Test-Path $aviso) { Get-Content $aviso -Raw }
-$p.CloseMainWindow() | Out-Null
-if (-not $p.WaitForExit(15000)) { $p.Kill(); throw 'O app nao fechou pelo X' }
+"@
+function Janela { [W]::FindWindow('webview', 'Last Pick') -ne [IntPtr]::Zero }
+function Navegadores { @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like "*$env:LASTPICK_DIR*" }).Count }
+function Espera($texto, $teste, $vezes = 60) { for ($i = 0; $i -lt $vezes; $i++) { if (& $teste) { Write-Host "ok: $texto"; return }; if ($p.HasExited -and -not $fim) { throw "O app fechou sozinho (codigo $($p.ExitCode)) em: $texto" }; Start-Sleep 1 }; throw "Falhou: $texto" }
+function Pronta { if (-not (Test-Path $aviso)) { return $false }; try { $r = Get-Content $aviso -Raw | ConvertFrom-Json } catch { return $false }; $r.pronto -and $r.janela -like '*Edg/*' -and $r.app -eq $env:VERSAO }
+function Memoria { $p.Refresh(); $t = $p.WorkingSet64; Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like "*$env:LASTPICK_DIR*" } | ForEach-Object { $t += $_.WorkingSetSize }; [math]::Round($t / 1MB) }
+$fim = $false
+$p = Start-Process ./LastPick.exe -PassThru
+Espera 'a janela abre e carrega' { Pronta } 200
+Get-Content $aviso -Raw
+Write-Host "memoria com a janela aberta: $(Memoria) MB, $(Navegadores) processos do navegador"
+foreach ($vez in 1..3) {
+  [W]::PostMessage([W]::FindWindow('webview', 'Last Pick'), 0x10, 0, 0) | Out-Null
+  Espera "[$vez] fechar a janela" { -not (Janela) }
+  if ($vez -gt 1) { Espera "[$vez] o navegador embutido fechou" { (Navegadores) -eq 0 } 30 }
+  if ($vez -eq 2) { Start-Sleep 5; Write-Host "memoria na bandeja: $(Memoria) MB" }
+  if ($p.HasExited) { throw 'Devia continuar na bandeja' }
+  Remove-Item $aviso -ErrorAction SilentlyContinue
+  $q = Start-Process ./LastPick.exe -PassThru  # abrir de novo pelo atalho
+  if (-not $q.WaitForExit(15000)) { throw 'A segunda copia devia passar a vez para a primeira' }
+  Espera "[$vez] a janela volta" { (Janela) -and (Pronta) }
+}
+$fim = $true
+[W]::PostMessage([W]::FindWindow('LastPickBandeja', 'Last Pick'), 0x10, 0, 0) | Out-Null
+if (-not $p.WaitForExit(20000)) { $p.Kill(); throw 'O app nao saiu pela bandeja' }
+Write-Host 'ok: sair pela bandeja fecha tudo'
+
+# ao ligar o PC: so a bandeja, sem janela
+$fim = $false; Remove-Item $aviso -ErrorAction SilentlyContinue
+$p = Start-Process ./LastPick.exe -ArgumentList '--bandeja' -PassThru
+Espera 'comeca so na bandeja' { [W]::FindWindow('LastPickBandeja', 'Last Pick') -ne [IntPtr]::Zero }
+Start-Sleep 5
+if (Janela) { throw 'Nao devia abrir janela' }
+Start-Process ./LastPick.exe -Wait
+Espera 'abre quando a pessoa pede' { (Janela) -and (Pronta) }
+$fim = $true
+[W]::PostMessage([W]::FindWindow('LastPickBandeja', 'Last Pick'), 0x10, 0, 0) | Out-Null
+if (-not $p.WaitForExit(20000)) { $p.Kill(); throw 'O app nao saiu pela bandeja' }
 Remove-Item Env:LASTPICK_AUTOTESTE
-if (-not $ok) { throw 'A janela nao carregou' }

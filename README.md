@@ -12,7 +12,8 @@ Ajudante para League of Legends no Windows: sugestões de draft, runas e builds 
 - **Partida:** elo, maestria e jogos recentes de aliados e inimigos quando a partida começa.
 - **Automático:** reconhece seu campeão, sua rota, aliados e inimigos na partida e, se você ligar, na seleção.
 - **Runas e build:** runas, ordem de compra e o que muda contra cada time.
-- **Meus jogos:** os erros que mais se repetem nas suas derrotas e onde você morre.
+- **Meus jogos:** resumo ao fim de cada partida, uma meta por vez, sua evolução por semana, os erros que mais se repetem nas derrotas e onde você morre.
+- **Segundo plano:** continua na bandeja juntando partidas do seu elo.
 - **Aparência:** cinco temas.
 - **Atualização:** o app avisa quando sai versão nova e atualiza com um clique.
 
@@ -49,6 +50,8 @@ Testes: `go test ./...`
 | `draft.go`, `model.go` | sugestões e o aprendizado dos pesos |
 | `buys.go`, `report.go`, `stats.go` | builds, análise das partidas e confiança |
 | `vision.go`, `live.go` | leitura do print e partida atual |
+| `evolve.go` | meta, resumo da partida e evolução |
+| `tray_windows.go` | ícone na bandeja |
 | `local.go` | reconhecimento automático |
 | `update.go` | atualização pelo GitHub |
 | `instalador/` | instalador do Windows |

@@ -49,6 +49,7 @@ type Manifest struct {
 }
 
 type Updater struct {
+	told    bool
 	mu      sync.Mutex
 	new     *Manifest // versão mais nova que a atual, quando existe
 	checked time.Time
@@ -126,12 +127,16 @@ func (u *Updater) check() {
 		return
 	}
 	u.err = ""
+	defer func() { u.told = true }() // ao abrir, a própria janela já mostra a novidade
 	fresh := u.new == nil || u.new.Version != m.Version
 	u.new = nil
 	if newer(m.Version, appVersion) {
 		u.new = m
 		if fresh {
 			flashWindow()
+			if u.told && !watching() {
+				balloon("Last Pick "+m.Version+" disponível", "Clique para abrir e atualizar.", "")
+			}
 		}
 	}
 }
@@ -295,6 +300,7 @@ func (a *App) install() error {
 	if err == nil {
 		go func() {
 			time.Sleep(600 * time.Millisecond) // deixa a janela receber a resposta
+			removeTray()
 			os.Exit(0)
 		}()
 	}

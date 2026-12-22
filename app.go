@@ -26,6 +26,9 @@ type Config struct {
 	Styles   Styles            `json:"styles"`
 	Notes    map[string]string `json:"notes"`
 	AutoID   bool              `json:"autoId"` // conta descoberta pelo app, que acompanha o cliente
+	Goal     Goal              `json:"goal"`   // o erro que a pessoa está tentando eliminar
+	NoTray   bool              `json:"noTray"` // fechar a janela fecha o app
+	NoNotify bool              `json:"noNotify"`
 	NoLive   bool              `json:"noLive"` // não reconhecer a partida pela API local do jogo
 	Client   bool              `json:"client"` // ler a seleção de campeões do cliente
 	UI       map[string]string `json:"ui"`     // rota escolhida e outras lembranças da janela
@@ -69,6 +72,16 @@ type App struct {
 	viewed      []string     // últimos campeões abertos em Runas e build
 	hold        atomic.Int64 // até quando a coleta de fundo espera
 	cancel      context.CancelFunc
+	lps         []LP
+	mdir        string    // pasta das suas partidas
+	ended       time.Time // quando a última partida acabou
+	syncNow     chan bool
+	flop        map[string]int // vezes que a Riot falhou em cada partida; na terceira, espera meia hora
+	flopAt      time.Time
+	older       bool   // as partidas mais antigas já foram lidas
+	synced      bool   // a primeira leitura das suas partidas terminou
+	fresh       string // partida que acabou de entrar: a janela mostra o resumo
+	nav         string // o que abrir quando a pessoa clica em um aviso
 }
 
 const wantGames = 100
@@ -76,7 +89,7 @@ const wantGames = 100
 var goodQueues = map[int]bool{420: true, 440: true, 400: true, 430: true, 480: true, 490: true}
 
 func newApp(dir string) *App {
-	a := &App{dir: dir, cfg: defaultConfig(), ag: newAgg(), reports: map[string]*Report{}, skip: map[string]bool{}, model: guessModel(0), liveNow: make(chan bool, 1)}
+	a := &App{dir: dir, cfg: defaultConfig(), ag: newAgg(), reports: map[string]*Report{}, skip: map[string]bool{}, flop: map[string]int{}, model: guessModel(0), liveNow: make(chan bool, 1), syncNow: make(chan bool, 1)}
 	if b, err := os.ReadFile(filepath.Join(dir, "config.json")); err == nil {
 		if json.Unmarshal(b, &a.cfg) != nil {
 			a.cfg = defaultConfig()
@@ -123,7 +136,12 @@ func (a *App) start() {
 	go func() {
 		for range time.Tick(45 * time.Second) {
 			a.save()
-			a.refit()
+			a.mu.Lock()
+			playing := a.local != nil
+			a.mu.Unlock()
+			if !playing { // o ajuste usa o processador: não disputa com o jogo
+				a.refit()
+			}
 		}
 	}()
 }
@@ -227,6 +245,7 @@ func (a *App) restart() {
 	a.me, a.leagues = Account{}, nil
 	a.reports, a.skip = map[string]*Report{}, map[string]bool{}
 	a.sync.Done, a.sync.Total = 0, 0
+	a.lps, a.mdir, a.synced, a.older, a.flopAt = nil, "", false, false, time.Time{}
 	a.live, a.liveMsg, a.liveAt = nil, "", time.Time{}
 	if a.ag.Tier != a.tierKey() {
 		if a.dirty {
@@ -348,7 +367,8 @@ func (a *App) runMine(ctx context.Context, r *Riot) {
 		a.mu.Unlock()
 		return
 	}
-	a.me, a.errMsg = me, ""
+	a.me, a.errMsg, a.mdir, a.synced = me, "", mdir, false
+	a.loadLP()
 	var sk []string
 	if b, err := os.ReadFile(skipFile); err == nil && json.Unmarshal(b, &sk) == nil {
 		for _, id := range sk {
@@ -380,8 +400,18 @@ func (a *App) runMine(ctx context.Context, r *Riot) {
 			}
 			a.mu.Unlock()
 		}
-		if !pause(ctx, 3*time.Minute) {
+		// logo depois de uma partida, confere mais vezes até a Riot publicar o resultado
+		wait := 3 * time.Minute
+		a.mu.Lock()
+		if time.Since(a.ended) < 10*time.Minute {
+			wait = 20 * time.Second
+		}
+		a.mu.Unlock()
+		select {
+		case <-ctx.Done():
 			return
+		case <-a.syncNow:
+		case <-time.After(wait):
 		}
 	}
 }
@@ -394,6 +424,9 @@ func (a *App) syncOnce(ctx context.Context, r *Riot, me Account, mdir, skipFile 
 	a.mu.Lock()
 	if ctx.Err() == nil {
 		a.leagues = lg
+		if a.noteLP(lg, time.Now().UnixMilli()) {
+			a.saveLP()
+		}
 	}
 	a.mu.Unlock()
 	ids, err := r.ids(ctx, false, me.Puuid, fmt.Sprintf("start=0&count=%d", wantGames))
@@ -401,11 +434,33 @@ func (a *App) syncOnce(ctx context.Context, r *Riot, me Account, mdir, skipFile 
 		return err
 	}
 	a.mu.Lock()
+	if time.Since(a.flopAt) > 30*time.Minute {
+		a.flop, a.flopAt = map[string]int{}, time.Now()
+	}
 	var todo []string
 	for _, id := range ids {
-		if a.reports[id] == nil && !a.skip[id] {
+		if a.reports[id] == nil && !a.skip[id] && a.flop[id] < 3 {
 			todo = append(todo, id)
 		}
+	}
+	// uma partida que a Riot não entrega não segura as antigas
+	stuck := !slices.ContainsFunc(todo, func(id string) bool { return a.flop[id] == 0 })
+	older := stuck && len(a.reports)+len(a.skip)+len(a.flop) < 2*wantGames && len(ids) == wantGames && !a.older
+	a.mu.Unlock()
+	if older { // com as mais novas em dia, busca as anteriores para a evolução por semana
+		more, err := r.ids(ctx, false, me.Puuid, fmt.Sprintf("start=%d&count=%d", wantGames, wantGames))
+		if err != nil {
+			return err
+		}
+		a.mu.Lock()
+		for _, id := range more {
+			if a.reports[id] == nil && !a.skip[id] && a.flop[id] < 3 {
+				todo = append(todo, id)
+			}
+		}
+		a.older = !slices.ContainsFunc(todo, func(id string) bool { return a.flop[id] == 0 })
+	} else {
+		a.mu.Lock()
 	}
 	a.sync.Done, a.sync.Total = 0, len(todo)
 	st := a.st
@@ -418,6 +473,9 @@ func (a *App) syncOnce(ctx context.Context, r *Riot, me Account, mdir, skipFile 
 			if bad++; bad >= 3 || errors.Is(err, errKey) || ctx.Err() != nil {
 				return err
 			}
+			a.mu.Lock()
+			a.flop[id]++
+			a.mu.Unlock()
 			continue
 		}
 		bad = 0
@@ -428,6 +486,9 @@ func (a *App) syncOnce(ctx context.Context, r *Riot, me Account, mdir, skipFile 
 				return terr
 			}
 			if terr != nil && !errors.Is(terr, errNotFound) {
+				a.mu.Lock()
+				a.flop[id]++
+				a.mu.Unlock()
 				continue
 			}
 			p := &tl
@@ -455,6 +516,13 @@ func (a *App) syncOnce(ctx context.Context, r *Riot, me Account, mdir, skipFile 
 		}
 		if rp != nil {
 			a.reports[id] = rp
+			// só a que acabou agora ganha resumo; as antigas entram caladas
+			if end := rp.When + int64(rp.Dur)*1000; a.synced && time.Now().UnixMilli()-end < 45*60000 {
+				a.checkGoal(time.Now().UnixMilli())
+				a.saveConfig()
+				a.fresh, a.ended = id, time.Now().Add(-9*time.Minute) // mais um minuto, para os PdL chegarem
+				go a.notify(a.matchTitle(rp), "O resumo está pronto. Clique para ver o que pesou e a sua meta.", "resumo:"+id)
+			}
 		} else {
 			a.skip[id] = true
 			skipped = true
@@ -466,6 +534,10 @@ func (a *App) syncOnce(ctx context.Context, r *Riot, me Account, mdir, skipFile 
 	defer a.mu.Unlock()
 	if ctx.Err() == nil {
 		a.sync.Done = a.sync.Total
+		a.synced = true
+		if a.cfg.Goal.ID == "" && a.checkGoal(time.Now().UnixMilli()) {
+			a.saveConfig()
+		}
 		if skipped {
 			b, _ := json.Marshal(slices.Collect(maps.Keys(a.skip)))
 			writeAtomic(skipFile, b)
@@ -575,4 +647,26 @@ func (a *App) mine(role string, ranked bool) []*Report {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].When > out[j].When })
 	return out
+}
+
+func (a *App) matchTitle(r *Report) string {
+	res := "Derrota"
+	if r.Win {
+		res = "Vitória"
+	}
+	n := r.Champ
+	if a.st != nil && a.st.Champs[r.Champ] != nil {
+		n = a.st.Champs[r.Champ].Name
+	}
+	return fmt.Sprintf("%s de %s, %d/%d/%d", res, n, r.K, r.D, r.A)
+}
+
+// notify mostra um aviso do Windows, a não ser que a pessoa já esteja olhando o app.
+func (a *App) notify(title, text, nav string) {
+	a.mu.Lock()
+	off := a.cfg.NoNotify
+	a.mu.Unlock()
+	if !off && !watching() {
+		balloon(title, text, nav)
+	}
 }
