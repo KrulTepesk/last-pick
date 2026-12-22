@@ -31,6 +31,7 @@ Remove-Item $mesa
 $p.CloseMainWindow() | Out-Null
 Start-Sleep 4
 Confere 'continua na bandeja ao fechar a janela' (-not $p.HasExited)
+$run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"; if (-not (Test-Path $run)) { New-Item $run -Force | Out-Null }
 Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' LastPick "`"$exe`""
 Confere 'instalou por cima com o app aberto' ((Roda $inst '/S') -eq 0)
 Confere 'fechou o app antes' $p.WaitForExit(2000)
