@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $inst = Join-Path (Get-Location) 'LastPick-Instalador.exe'
 $pasta = 'C:\Jogos Teste\LastPick'; $exe = "$pasta\LastPick.exe"
 $chave = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LastPick'
-$nome = "$([char]0xDA)ltimo Pick"
+$nome = 'Last Pick'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) "$nome.lnk"
 $mesa = Join-Path ([Environment]::GetFolderPath('Desktop')) "$nome.lnk"
 $dados = Join-Path $env:APPDATA 'LastPick'
