@@ -481,7 +481,7 @@ function drawCfg() {
   const M = S.model || {}, u = S.update || {};
   const body = {
     conta: () => `<h2>${S.hasKey && S.riotId ? 'Conta da Riot' : 'Conecte sua conta para começar'}</h2><ol class="steps"><li>Abra o portal de desenvolvedores e entre com a sua conta Riot. <button class="link" id="portal">Abrir o portal no navegador</button></li><li>Para testar hoje, copie a chave de desenvolvimento da página inicial. Ela vence em 24 horas.</li><li>Para usar sempre, registre o app em Register Product, opção Personal API Key. <button class="link" id="reg">Copiar a descrição pronta</button></li></ol>
-      <div class="f"><label for="k">Chave da Riot</label><input id="k" type="password" autocomplete="off" placeholder="${S.hasKey ? 'Chave salva. Cole outra para trocar' : 'RGAPI-...'}"><small>Fica cifrada pelo Windows neste computador e só é enviada à própria Riot.</small></div>
+      <div class="f"><label for="k">Chave da Riot</label><input id="k" type="password" autocomplete="off" placeholder="${S.hasKey ? `Chave salva, termina em ${S.keyEnd}. Cole outra para trocar` : 'RGAPI-...'}"><small>Fica cifrada pelo Windows neste computador e só é enviada à própria Riot.</small></div>
       <div class="f"><label for="id">Seu Riot ID</label><input id="id" value="${esc(S.riotId)}" placeholder="Nome#TAG" spellcheck="false"> <button class="btn" id="det">Usar a conta aberta no LoL</button><small>Com o cliente aberto, o app descobre o nick e o servidor.${S.client ? ' Se você trocar de conta no LoL, ele acompanha.' : ''}</small></div>
       <div class="f"><label for="pf">Servidor</label><select id="pf">${Object.entries(SERVERS).map(([k, v]) => `<option value="${k}" ${k === S.platform ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <button class="btn main" id="save">Salvar</button> ${S.hasKey ? '<button class="btn" id="forget">Apagar a chave</button>' : ''}`,
@@ -499,14 +499,14 @@ function drawCfg() {
   }[sect]();
   render($('#cfg'), `<div class="cfg"><aside>${SECT.map(([k, n]) => `<button data-sect="${k}" aria-pressed="${k === sect}">${n}</button>`).join('')}</aside><section class="sheet" data-key="s-${sect}">${body}</section></div>`);
   const idf = $('#id'); if (idf && idf !== document.activeElement) idf.value = S.riotId;
-  const save = async (b, ok) => { try { await api('config', b); toast(ok); await poll(); drawCfg(); } catch (e) { toast(e.message); } };
+  const save = async (b, ok) => { try { await api('config', b); toast(ok); await poll(); drawCfg(); return true; } catch (e) { toast(e.message); } };
   const on = (id, f) => { const x = $('#' + id); if (x) x.onclick = f; };
   $('#cfg').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.sect) { sect = b.dataset.sect; drawCfg(); }
     else if (b.dataset.themeId) { theme(b.dataset.themeId); keep('theme', b.dataset.themeId); drawCfg(); }
   };
-  on('save', () => { const b = {riotId: $('#id').value, platform: $('#pf').value}, k = $('#k').value.trim(); if (k) b.key = k; save(b, 'Salvo'); });
+  on('save', () => { const b = {riotId: $('#id').value, platform: $('#pf').value}, k = $('#k').value.trim(); if (k) b.key = k; save(b, 'Salvo').then(ok => { if (ok && $('#k')) $('#k').value = ''; }); });
   on('det', async () => { try { const x = await api('detect', {}); await poll(); $('#cfg')._h = ''; const i = $('#id'); if (i) i.value = x.riotId; $('#pf').value = S.platform; drawCfg(); toast('Conta encontrada: ' + x.riotId); } catch (e) { toast(e.message); } });
   on('forget', () => save({forgetKey: true}, 'Chave apagada'));
   const chk = (id, f) => { const x = $('#' + id); if (x) x.onchange = () => save(f(x.checked), x.checked ? 'Ligado' : 'Desligado'); };

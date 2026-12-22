@@ -192,7 +192,14 @@ func (r *Riot) get(ctx context.Context, regional, bg bool, path string, out any)
 			}
 			return err
 		case res.StatusCode == 401 || res.StatusCode == 403:
-			return errKey
+			var e struct {
+				Status struct {
+					Message string `json:"message"`
+				} `json:"status"`
+			}
+			json.Unmarshal(body, &e)
+			part := strings.Split(strings.Trim(path, "/"), "/")
+			return fmt.Errorf("%w: %s, em %s", errKey, strings.TrimSpace(fmt.Sprintf("%d %.60s", res.StatusCode, e.Status.Message)), part[min(1, len(part)-1)])
 		case res.StatusCode == 404:
 			if strings.Contains(strings.ToLower(string(body)), "filtered") {
 				return errHidden

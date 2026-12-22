@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -227,4 +229,39 @@ func TestNomeVisivel(t *testing.T) {
 			t.Errorf("%+v: %q", c.p, g)
 		}
 	}
+}
+
+func TestChaveRecusadaVolta(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n.Add(1) < 3 {
+			w.WriteHeader(401)
+			w.Write([]byte(`{"status":{"message":"Unknown apikey","status_code":401}}`))
+			return
+		}
+		w.Write([]byte(`{"puuid":"x"}`))
+	}))
+	defer srv.Close()
+	old, every := testBase, recheckEvery
+	testBase, recheckEvery = srv.URL, 5*time.Millisecond
+	defer func() { testBase, recheckEvery = old, every }()
+	a := newApp(t.TempDir())
+	a.key, a.cfg.RiotID = "RGAPI-abcd-1234", "Krul#BR1"
+	_, err := newRiot(a.key, "br1").account(context.Background(), "Krul", "BR1")
+	a.fail(context.Background(), err)
+	a.mu.Lock()
+	if !a.keyBad || !strings.Contains(a.errMsg, "1234 (401 Unknown apikey, em account)") {
+		t.Fatal(a.errMsg)
+	}
+	a.mu.Unlock()
+	for range 200 {
+		time.Sleep(5 * time.Millisecond)
+		a.mu.Lock()
+		ok := !a.keyBad
+		a.mu.Unlock()
+		if ok {
+			return
+		}
+	}
+	t.Fatal("não voltou sozinho")
 }

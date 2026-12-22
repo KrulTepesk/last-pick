@@ -257,8 +257,13 @@ func (a *App) fail(ctx context.Context, err error) bool {
 		return true
 	}
 	if errors.Is(err, errKey) {
+		first := !a.keyBad
 		a.keyBad = true
-		a.errMsg = "A Riot recusou a chave. Chaves de desenvolvimento vencem em 24 horas: gere outra e cole em Ajustes."
+		_, why, _ := strings.Cut(err.Error(), ": ")
+		a.errMsg = "A Riot recusou a chave que termina em " + tail(a.key) + " (" + why + "). Chave recém-criada pode levar alguns minutos para valer, e o app confere de novo sozinho. Se ela for antiga, cole a atual em Ajustes."
+		if first {
+			go a.recheckKey(a.key, a.cfg.Platform, a.cfg.RiotID)
+		}
 		if a.cancel != nil {
 			a.cancel()
 		}
@@ -267,6 +272,32 @@ func (a *App) fail(ctx context.Context, err error) bool {
 	a.errMsg = err.Error()
 	return false
 }
+
+func tail(k string) string { return k[max(0, len(k)-4):] }
+
+// recheckKey testa a chave recusada a cada 45 segundos, por até 15 minutos, e retoma
+// tudo quando ela passa a valer.
+func (a *App) recheckKey(key, platform, id string) {
+	name, tag, _ := strings.Cut(id, "#")
+	for range 20 {
+		time.Sleep(recheckEvery)
+		a.mu.Lock()
+		same := a.keyBad && a.key == key
+		a.mu.Unlock()
+		if !same {
+			return // a pessoa já trocou
+		}
+		ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
+		_, err := newRiot(key, platform).account(ctx, strings.TrimSpace(name), strings.TrimSpace(tag))
+		c()
+		if err == nil || errors.Is(err, errNotFound) {
+			a.restart()
+			return
+		}
+	}
+}
+
+var recheckEvery = 45 * time.Second
 
 func pause(ctx context.Context, d time.Duration) bool {
 	select {

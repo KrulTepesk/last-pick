@@ -151,7 +151,7 @@ func (a *App) apiState(r *http.Request) (any, int) {
 	if a.live != nil {
 		liveID = a.live.ID
 	}
-	return map[string]any{"liveId": liveID, "canRead": a.vis != nil, "ready": a.st != nil, "staticError": a.stErr, "version": ver, "hasKey": a.key != "", "keyBad": a.keyBad, "error": a.errMsg,
+	return map[string]any{"liveId": liveID, "canRead": a.vis != nil, "ready": a.st != nil, "staticError": a.stErr, "version": ver, "hasKey": a.key != "", "keyEnd": tail(a.key), "keyBad": a.keyBad, "error": a.errMsg,
 		"riotId": id, "platform": c.Platform, "tiers": c.Tiers, "collect": c.Collect, "styles": c.Styles, "notes": notes, "ui": maps.Clone(c.UI), "update": a.upd.state(), "model": a.model,
 		"leagues": out, "games": len(a.reports), "syncDone": a.sync.Done, "syncTotal": a.sync.Total, "eloGames": a.ag.games(), "app": appVersion,
 		"sel": a.sel, "client": c.Client, "clientSt": a.clientSt, "noLive": c.NoLive}, 200
