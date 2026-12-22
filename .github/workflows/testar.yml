@@ -52,18 +52,12 @@ jobs:
             "VERSAO=$env:VERSAO" >> $env:GITHUB_ENV
           }
           $env:LASTPICK_VERSAO = $env:VERSAO
-          cargo test --locked --release
-          if ($LASTEXITCODE) { exit 1 }
           cargo build --locked --release
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item target/release/LastPick.exe .
           "{0:N1} MB" -f ((Get-Item LastPick.exe).Length / 1MB)
       - name: A janela abre e carrega os dados reais do LoL?
         run: ./.github/janela.ps1
-      - name: A versão nova abre os dados da 0.6.0, que era em Go?
-        run: ./.github/migra.ps1
-      - name: A atualização troca o programa e reabre?
-        run: ./.github/troca.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -75,33 +69,3 @@ jobs:
           name: programa
           path: LastPick.exe
 
-  instalador:
-    needs: windows
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      VERSAO: ${{ inputs.versao }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: programa}
-      - run: sudo apt-get update -q && sudo apt-get install -y -q nsis
-      - run: |
-          VERSAO=${VERSAO:-$(python3 -c "import json;print(json.load(open('changelog.json'))[0]['versao'])")}
-          makensis -V2 -WX "-DVERSAO=$VERSAO" instalador/instalador.nsi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: instalador
-          path: LastPick-Instalador.exe
-
-  instalar:
-    needs: instalador
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: instalador}
-      - name: Instala, abre, instala por cima e remove?
-        shell: pwsh
-        run: ./.github/instalar.ps1

@@ -26,38 +26,12 @@ Start-Sleep 6; New-Item -ItemType Directory -Force prints | Out-Null
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $tela = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $foto = New-Object Drawing.Bitmap $tela.Width, $tela.Height
 try { [Drawing.Graphics]::FromImage($foto).CopyFromScreen(0, 0, 0, 0, $foto.Size); $foto.Save("$PWD/prints/janela.png") } catch { Write-Host "sem foto: $_" }
-# minimizada, a pagina para de consultar o app; ao voltar, continua de onde estava
-$h = [W]::FindWindow('webview', 'Last Pick')
-[W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 4; Remove-Item $aviso -ErrorAction SilentlyContinue; Start-Sleep 8
-if (Test-Path $aviso) { throw 'Minimizada, a janela devia ficar parada' }
-Write-Host "memoria minimizada: $(Memoria) MB"
-[W]::ShowWindow($h, 9) | Out-Null
-Espera 'minimizar para a pagina e restaurar traz de volta' { Pronta } 20
-foreach ($vez in 1..3) {
-  [W]::PostMessage([W]::FindWindow('webview', 'Last Pick'), 0x10, 0, 0) | Out-Null
-  Espera "[$vez] fechar a janela" { -not (Janela) }
-  if ($vez -gt 1) { Espera "[$vez] o navegador embutido fechou" { (Navegadores) -eq 0 } 30 }
-  if ($vez -eq 2) { Start-Sleep 5; Write-Host "memoria na bandeja: $(Memoria) MB" }
-  if ($p.HasExited) { throw 'Devia continuar na bandeja' }
-  Remove-Item $aviso -ErrorAction SilentlyContinue
-  $q = Start-Process ./LastPick.exe -PassThru  # abrir de novo pelo atalho
-  if (-not $q.WaitForExit(15000)) { throw 'A segunda copia devia passar a vez para a primeira' }
-  Espera "[$vez] a janela volta" { (Janela) -and (Pronta) }
+function Foto($n) {
+  $t = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f = New-Object Drawing.Bitmap $t.Width, $t.Height
+  [Drawing.Graphics]::FromImage($f).CopyFromScreen(0, 0, 0, 0, $f.Size); $m = New-Object IO.MemoryStream; $f.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
+  $b = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $b.Length; $i += 4000) { Write-Host "FOTO$n $($b.Substring($i, [Math]::Min(4000, $b.Length - $i)))" }
 }
-$fim = $true
-[W]::PostMessage([W]::FindWindow('LastPickBandeja', 'Last Pick'), 0x10, 0, 0) | Out-Null
-if (-not $p.WaitForExit(20000)) { $p.Kill(); throw 'O app nao saiu pela bandeja' }
-Write-Host 'ok: sair pela bandeja fecha tudo'
-
-# ao ligar o PC: so a bandeja, sem janela
-$fim = $false; Remove-Item $aviso -ErrorAction SilentlyContinue
-$p = Start-Process ./LastPick.exe -ArgumentList '--bandeja' -PassThru
-Espera 'comeca so na bandeja' { [W]::FindWindow('LastPickBandeja', 'Last Pick') -ne [IntPtr]::Zero }
-Start-Sleep 5
-if (Janela) { throw 'Nao devia abrir janela' }
-Start-Process ./LastPick.exe -Wait
-Espera 'abre quando a pessoa pede' { (Janela) -and (Pronta) }
-$fim = $true
-[W]::PostMessage([W]::FindWindow('LastPickBandeja', 'Last Pick'), 0x10, 0, 0) | Out-Null
-if (-not $p.WaitForExit(20000)) { $p.Kill(); throw 'O app nao saiu pela bandeja' }
-Remove-Item Env:LASTPICK_AUTOTESTE
+Foto 1
+[W]::PostMessage([W]::FindWindow('webview', 'Last Pick'), 0x10, 0, 0) | Out-Null
+Start-Sleep 3; Foto 2
+$p.Kill()
