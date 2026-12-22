@@ -3,7 +3,7 @@ name: Testar
 
 on:
   push:
-    branches: [main, rust]
+    branches: [main]
     paths-ignore: ["versao.json", "**.md"]
   workflow_call:
     inputs:
