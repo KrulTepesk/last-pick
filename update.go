@@ -52,6 +52,7 @@ type Updater struct {
 	mu      sync.Mutex
 	new     *Manifest // versão mais nova que a atual, quando existe
 	checked time.Time
+	ok      bool // a última consulta deu certo
 	err     string
 	busy    bool
 	pct     int
@@ -119,7 +120,7 @@ func (u *Updater) check() {
 	m, err := fetchManifest()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.checked = time.Now()
+	u.checked, u.ok = time.Now(), err == nil
 	if err != nil {
 		u.err = err.Error()
 		return
@@ -135,11 +136,22 @@ func (u *Updater) check() {
 	}
 }
 
-// loop confere ao abrir e depois a cada hora.
+// loop confere ao abrir e depois a cada hora. Sem conexão, tenta de novo logo em
+// seguida e vai espaçando.
 func (u *Updater) loop() {
-	cleanupOld()
+	go cleanupOld()
+	retry := 15 * time.Second
 	for {
 		u.check()
+		u.mu.Lock()
+		failed := !u.ok
+		u.mu.Unlock()
+		if failed {
+			time.Sleep(retry)
+			retry = min(2*retry, time.Hour)
+			continue
+		}
+		retry = 15 * time.Second
 		time.Sleep(time.Hour)
 	}
 }

@@ -9,13 +9,15 @@ go build -trimpath -ldflags "$base -X main.appVersion=99.0.0" -o "$serv/UltimoPi
 $sha = (Get-FileHash "$serv/UltimoPick.exe" -Algorithm SHA256).Hash
 @{versao='99.0.0'; titulo='Teste'; itens=@(); windows=@{url='http://127.0.0.1:9922/UltimoPick.exe'; sha256=$sha}} | ConvertTo-Json -Depth 5 | Set-Content "$serv/versao.json" -Encoding utf8NoBOM
 $http = Start-Process python -ArgumentList '-m','http.server','9922','--bind','127.0.0.1','--directory',$serv -PassThru
+for ($i = 0; $i -lt 30; $i++) { try { Invoke-RestMethod 'http://127.0.0.1:9922/versao.json' -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep 1 } }
 function Estado {
   $u = (Get-Content (Join-Path $env:ULTIMOPICK_DIR 'url') -Raw).Trim() -split '/#'
   $script:H = @{'X-App' = $u[1]}; $script:B = $u[0]
   Invoke-RestMethod "$B/api/state" -Headers $H -TimeoutSec 5
 }
 function Espera($texto, $teste) {
-  for ($i = 0; $i -lt 40; $i++) { Start-Sleep 1; try { if (& $teste) { Write-Host "ok: $texto"; return } } catch {} }
+  for ($i = 0; $i -lt 40; $i++) { Start-Sleep 1; try { if (& $teste) { Write-Host "ok: $texto"; return } } catch { $ultimo = $_ } }
+  Write-Host "Ultimo erro: $ultimo"; try { (Estado).update | ConvertTo-Json -Depth 5 } catch {}
   throw "Falhou: $texto"
 }
 try {
