@@ -1,46 +1,18 @@
 {
-  "versao": "0.5.0",
-  "titulo": "Agora é Last Pick: runas prontas, visual novo e instalador",
+  "versao": "0.5.1",
+  "titulo": "Elo e jogos recentes na partida",
   "itens": [
     {
-      "tipo": "novo",
-      "texto": "O app mudou de nome para Last Pick. Sua chave, suas partidas e suas notas vêm junto."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Reconhecimento automático: na partida, o app descobre sozinho seu campeão, sua rota, seus aliados e os inimigos. Em Ajustes, Automático, você liga também a leitura da seleção de campeões e da conta logada, sem digitar o nick."
-    },
-    {
-      "tipo": "novo",
-      "texto": "A melhor página de runas do seu campeão aparece no Draft e na Partida, com feitiços, itens em ordem e habilidades."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Instalador: você escolhe a pasta e os atalhos, e remove o app pelas configurações do Windows."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Cinco temas em Ajustes, Aparência: Petróleo, Neon, Lua de sangue, Noite azul e Floresta élfica."
-    },
-    {
       "tipo": "correcao",
-      "texto": "O print da seleção agora é lido desde o primeiro campeão escolhido e também quando seus aliados usam skins."
-    },
-    {
-      "tipo": "correcao",
-      "texto": "A aba Partida explica quando a Riot esconde a sua partida, o que acontece com o Modo Streamer, e tem um botão para conferir na hora."
+      "texto": "Quando a Riot não acha a partida pela sua conta, o app procura pelos nicks que o jogo mostra e, com a leitura do cliente ligada, pelos outros jogadores da mesma partida. Quem escolheu se ocultar continua oculto."
     },
     {
       "tipo": "melhoria",
-      "texto": "Draft redesenhado, com a melhor opção em destaque, e Ajustes separados por assunto."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "Trocar de aba e marcar campeões ficou mais rápido, e a tela não pisca mais quando chegam dados novos."
+      "texto": "A aba Partida diz o que está faltando e tem um botão para copiar o diagnóstico."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/ultimo-pick/releases/download/v0.5.0/LastPick.exe",
-    "sha256": "24233c0ec464baf0a9f51b158fb46749c44517e371deeaa9f99b496b64f109eb"
+    "url": "https://github.com/KrulTepesk/ultimo-pick/releases/download/v0.5.1/LastPick.exe",
+    "sha256": "6e436a75d7ee38ebae990e98eff54adbddd7c3397e64c65afe1c10186a4f7db9"
   }
 }
