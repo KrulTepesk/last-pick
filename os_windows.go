@@ -121,6 +121,11 @@ func window(url, dir string) {
 	}
 	defer w.Destroy()
 	w.SetSize(fit(980*scale, sw), fit(640*scale, sh), webview2.HintMin)
+	// barra de título escura, combinando com o app (Windows 10 2004 ou mais novo)
+	dark := int32(1)
+	if p := syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute"); p.Find() == nil {
+		p.Call(uintptr(w.Window()), 20, uintptr(unsafe.Pointer(&dark)), 4)
+	}
 	w.Navigate(url)
 	w.Run()
 }
