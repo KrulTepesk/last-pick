@@ -21,6 +21,11 @@ $p = Start-Process ./LastPick.exe -PassThru
 Espera 'a janela abre e carrega' { Pronta } 200
 Get-Content $aviso -Raw
 Write-Host "memoria com a janela aberta: $(Memoria) MB, $(Navegadores) processos do navegador"
+# uma foto da janela, para conferir icone, titulo e cores
+Start-Sleep 6; New-Item -ItemType Directory -Force prints | Out-Null
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$tela = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $foto = New-Object Drawing.Bitmap $tela.Width, $tela.Height
+try { [Drawing.Graphics]::FromImage($foto).CopyFromScreen(0, 0, 0, 0, $foto.Size); $foto.Save("$PWD/prints/janela.png") } catch { Write-Host "sem foto: $_" }
 # minimizada, a pagina para de consultar o app; ao voltar, continua de onde estava
 $h = [W]::FindWindow('webview', 'Last Pick')
 [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 4; Remove-Item $aviso -ErrorAction SilentlyContinue; Start-Sleep 8

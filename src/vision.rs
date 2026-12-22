@@ -244,6 +244,12 @@ impl Vision {
         }
         o
     }
+    /// is_from diz de que patch é um arquivo gravado, lendo só o começo dele.
+    pub fn is_from(f: &std::path::Path, tag: &str) -> bool {
+        use std::io::Read;
+        let mut b = Vec::new();
+        std::fs::File::open(f).is_ok_and(|f| f.take(1 + tag.len() as u64).read_to_end(&mut b).is_ok()) && b.split_first().is_some_and(|(n, t)| *n as usize == tag.len() && t == tag.as_bytes())
+    }
     /// load devolve None quando o arquivo é de outro patch ou está estragado.
     pub fn load(mut b: &[u8], tag: &str) -> Option<Self> {
         fn take<'a>(b: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {

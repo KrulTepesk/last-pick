@@ -516,8 +516,9 @@ fn image(a: &App, p: &str) -> Out {
 pub fn preload(a: &Arc<App>, st: &Static) {
     os::quiet_thread();
     let mark = a.dir.join("img").join(&st.version).join("completo");
-    if mark.exists() && a.vision_file().exists() {
-        a.lock().can_read = true;
+    let ready = Vision::is_from(&a.vision_file(), &st.version);
+    a.lock().can_read = ready;
+    if ready && mark.exists() {
         return;
     }
     let mut jobs: Vec<(&str, String)> = Vec::new();
@@ -532,20 +533,38 @@ pub fn preload(a: &Arc<App>, st: &Static) {
     jobs.extend(["Boost", "Exhaust", "Flash", "Haste", "Heal", "Smite", "Teleport", "Dot", "Barrier"].map(|n| ("spell", format!("Summoner{n}.png"))));
     jobs.extend(st.items.keys().filter(|id| **id < 10000 && st.keep_item(**id)).map(|id| ("item", format!("{id}.png"))));
     jobs.extend(st.list().iter().map(|c| ("art", format!("{}_0.jpg", c.alias))));
-    let missing = par(jobs.len(), 6, |i| {
+    // o que cada um deu: já tinha, baixou agora, não existe no servidor ou falhou
+    #[derive(PartialEq, Clone, Copy)]
+    enum Got {
+        Had,
+        New,
+        Gone,
+        Fail,
+    }
+    let got = par(jobs.len(), 6, |i| {
         os::quiet_thread();
-        let (kind, p) = (jobs[i].0, jobs[i].1.as_str());
-        if image_file(a, &st.version, kind, p).is_some_and(|(f, _)| std::fs::metadata(f).is_ok_and(|m| m.len() > 0)) {
-            return false;
+        let Some((f, u)) = image_file(a, &st.version, jobs[i].0, &jobs[i].1) else { return Got::Gone };
+        if std::fs::metadata(&f).is_ok_and(|m| m.len() > 0) {
+            return Got::Had;
         }
-        (1..=3).all(|t| {
-            let fail = load_image(a, &st.version, kind, p).is_none();
-            if fail {
-                std::thread::sleep(secs(t));
+        for t in 1..=3 {
+            match fetch(&u) {
+                Ok(b) if write_atomic(&f, &b).is_ok() => return Got::New,
+                Err(e) if e.contains(" 403") || e.contains(" 404") => return Got::Gone,
+                _ => std::thread::sleep(secs(t)),
             }
-            fail
-        })
+        }
+        Got::Fail
     });
+    let mark = || {
+        if !got.contains(&Got::Fail) {
+            let _ = write_atomic(&mark, b""); // da próxima vez não precisa conferir nada
+        }
+    };
+    // com as artes de sempre, a leitura de print que já está pronta continua valendo
+    if ready && !got.iter().zip(&jobs).any(|(g, j)| *g == Got::New && j.0 == "art") {
+        return mark();
+    }
     let (mut art, mut ic) = (BTreeMap::new(), BTreeMap::new());
     for (k, c) in &st.champs {
         let f = format!("{}_0.jpg", c.alias);
@@ -559,8 +578,8 @@ pub fn preload(a: &Arc<App>, st: &Static) {
         let b = Vision::new(&art, &ic).save(&st.version);
         let ok = write_atomic(&a.vision_file(), &b).is_ok();
         a.lock().can_read = ok;
-        if ok && !missing.contains(&true) {
-            let _ = write_atomic(&mark, b""); // da próxima vez não precisa conferir nada
+        if ok {
+            mark();
         }
     }
     // ícones de patches passados
