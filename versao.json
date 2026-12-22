@@ -1,0 +1,18 @@
+{
+  "versao": "0.4.0",
+  "titulo": "Atualização pelo próprio app",
+  "itens": [
+    {
+      "tipo": "novo",
+      "texto": "O app avisa quando sai versão nova e atualiza com um clique. Ele confere ao abrir e a cada 1 hora."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Botão para procurar atualização e lista de novidades em Ajustes."
+    }
+  ],
+  "windows": {
+    "url": "https://github.com/KrulTepesk/ultimo-pick/releases/download/v0.4.0/UltimoPick.exe",
+    "sha256": "be306ba4af8372a5524c34428fe7cb0dfcd4a0a8029ff666bb6dd8ed3796b531"
+  }
+}
