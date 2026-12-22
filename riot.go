@@ -134,6 +134,7 @@ type Riot struct {
 	regional      *limiter
 	plat          *limiter
 	hc            *http.Client
+	said          string // a resposta da Riot à última consulta de partida, para o diagnóstico
 }
 
 func newRiot(key, platform string) *Riot {
@@ -175,6 +176,12 @@ func (r *Riot) get(ctx context.Context, regional, bg bool, path string, out any)
 		body, rerr := io.ReadAll(io.LimitReader(res.Body, 40<<20))
 		res.Body.Close()
 		lim.learn(res.Header.Get("X-App-Rate-Limit"))
+		if strings.Contains(path, "/spectator/") {
+			r.said = strconv.Itoa(res.StatusCode)
+			if res.StatusCode != 200 {
+				r.said = strings.ToValidUTF8(fmt.Sprintf("%s %.160s", r.said, strings.Join(strings.Fields(string(body)), " ")), "")
+			}
+		}
 		switch {
 		case res.StatusCode == 200 && rerr == nil:
 			err := json.Unmarshal(body, out)

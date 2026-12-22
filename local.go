@@ -65,12 +65,17 @@ const liveAPI = "https://127.0.0.1:2999/liveclientdata/"
 
 type localPlayer struct {
 	champ, team, role string
+	name              string // Nome#TAG, só de quem o próprio jogo mostra
 	s1, s2            int
 	me                bool
 }
 
 type localRaw struct {
 	Champ   string `json:"rawChampionName"`
+	Shown   string `json:"championName"`
+	Game    string `json:"riotIdGameName"`
+	Tag     string `json:"riotIdTagLine"`
+	Bot     bool   `json:"isBot"`
 	Team    string `json:"team"`
 	Pos     string `json:"position"`
 	RiotID  string `json:"riotId"`
@@ -88,6 +93,19 @@ type localRaw struct {
 var spellIDs = map[string]int{"summonerboost": 1, "summonerexhaust": 3, "summonerflash": 4, "summonerhaste": 6, "summonerheal": 7,
 	"summonersmite": 11, "summonerteleport": 12, "summonerdot": 14, "summonerbarrier": 21}
 
+// visible devolve o Riot ID que o jogo mostra, ou "" quando o jogador está oculto.
+func (p localRaw) visible(champ string) string {
+	n, t := strings.TrimSpace(p.Game), strings.TrimSpace(p.Tag)
+	if n == "" || t == "" {
+		n, t, _ = strings.Cut(p.RiotID, "#")
+		n, t = strings.TrimSpace(n), strings.TrimSpace(t)
+	}
+	if n == "" || t == "" || p.Bot || strings.EqualFold(n, p.Shown) || strings.EqualFold(n, champ) {
+		return ""
+	}
+	return n + "#" + t
+}
+
 func spellFromRaw(s string) int {
 	s = strings.ToLower(s)
 	for k, id := range spellIDs {
@@ -101,7 +119,8 @@ func spellFromRaw(s string) int {
 var positions = map[string]string{"TOP": "T", "JUNGLE": "J", "MIDDLE": "M", "BOTTOM": "B", "UTILITY": "S"}
 
 // localPlayers traduz a lista do jogo. names são os jeitos de reconhecer o próprio
-// jogador; o nome dos outros não sai daqui.
+// jogador. Quem usa o modo streamer aparece no jogo com o nome do campeão, e fica oculto
+// aqui também: nenhum dado dessa pessoa é buscado.
 func localPlayers(raw []localRaw, names []string, myChamp string, known func(string) bool) []localPlayer {
 	if len(raw) != 10 {
 		return nil
@@ -118,6 +137,7 @@ func localPlayers(raw []localRaw, names []string, myChamp string, known func(str
 		}
 		out = append(out, localPlayer{champ: k, team: p.Team, role: positions[strings.ToUpper(p.Pos)],
 			s1: spellFromRaw(p.Spells.One.Raw), s2: spellFromRaw(p.Spells.Two.Raw)})
+		out[i].name = p.visible(k)
 		for _, n := range names {
 			if me < 0 && (same(p.RiotID, n) || same(p.OldName, n)) {
 				me = i
@@ -207,9 +227,10 @@ func (a *App) localLive() *Live {
 	}
 	for _, p := range a.local {
 		q := &LivePlayer{Champ: p.champ, Role: p.role, Ally: p.team == mine, Me: p.me, Spells: spellKey(p.s1, p.s2), Recent: []Recent{},
-			Hidden: !p.me, Loaded: true, champID: a.st.Champs[p.champ].ID}
+			Hidden: !p.me && p.name == "", Name: p.name, champID: a.st.Champs[p.champ].ID}
+		q.Loaded = q.Hidden || a.key == ""
 		if p.me {
-			q.Name = a.cfg.RiotID
+			q.Name, q.Loaded = a.cfg.RiotID, true
 			for _, e := range a.leagues {
 				if e.Queue == "RANKED_SOLO_5x5" {
 					q.Tier, q.Rank, q.LP, q.W, q.L = e.Tier, e.Rank, e.LP, e.Wins, e.Losses

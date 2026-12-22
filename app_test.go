@@ -210,3 +210,21 @@ func TestDadosDoNomeAntigo(t *testing.T) {
 		t.Fatal("a pasta antiga ficou")
 	}
 }
+
+func TestNomeVisivel(t *testing.T) {
+	for _, c := range []struct {
+		p    localRaw
+		want string
+	}{
+		{localRaw{Game: "Fulano", Tag: "BR1", Shown: "Kayle"}, "Fulano#BR1"},
+		{localRaw{RiotID: "Fulano#BR1", Shown: "Kayle"}, "Fulano#BR1"},
+		{localRaw{RiotID: "Kayle", Shown: "Kayle"}, ""},
+		{localRaw{Game: "Kayle", Tag: "BR1", Shown: "Kayle"}, ""},
+		{localRaw{Game: "Fulano", Tag: "BR1", Bot: true}, ""},
+		{localRaw{}, ""},
+	} {
+		if g := c.p.visible("kayle"); g != c.want {
+			t.Errorf("%+v: %q", c.p, g)
+		}
+	}
+}

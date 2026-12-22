@@ -49,6 +49,7 @@ type Live struct {
 	Players []*LivePlayer `json:"players"`
 	Loading bool          `json:"loading"`
 	Partial bool          `json:"partial"` // só o que o jogo informa: a API pública não liberou o resto
+	filled  bool          // a busca dos dados pelos nomes já começou
 	gid     int64         // código da partida na API pública
 	Unknown bool          `json:"unknown"` // não deu para saber qual time é o seu
 }
@@ -56,6 +57,12 @@ type Live struct {
 func (a *App) runLive(ctx context.Context, r *Riot, me Account) {
 	for ctx.Err() == nil {
 		g, err := r.active(ctx, me.Puuid)
+		a.logLive("sua conta: " + r.said)
+		if errors.Is(err, errNotFound) {
+			if o, ok := a.activeByOthers(ctx, r, me); ok {
+				g, err = o, nil
+			}
+		}
 		wait := 20 * time.Second
 		a.mu.Lock()
 		if ctx.Err() != nil {
@@ -63,32 +70,44 @@ func (a *App) runLive(ctx context.Context, r *Riot, me Account) {
 			return
 		}
 		a.liveAt = time.Now()
+		if a.local != nil && (a.live == nil || a.live.gid == 0) {
+			wait = 10 * time.Second // a partida começou e a Riot ainda não respondeu
+		}
 		switch {
 		case errors.Is(err, errHidden):
-			a.keepLocal()
+			a.keepLocal(ctx, r, me)
+			if a.live != nil {
+				a.liveMsg = ""
+				break
+			}
 			a.liveMsg = "A Riot está escondendo a sua partida dos apps. Isso acontece com o Modo Streamer ligado. Para ver os dados aqui, desligue no cliente do LoL, em Configurações, Geral, e entre na próxima partida."
 		case errors.Is(err, errNotFound):
-			a.keepLocal()
+			a.keepLocal(ctx, r, me)
 			a.liveMsg = ""
 		case errors.Is(err, errKey):
-			a.keepLocal()
+			a.keepLocal(ctx, r, me)
 			a.liveMsg = "Sua chave da Riot não tem acesso à partida atual."
 			wait = 5 * time.Minute
 		case err != nil:
+			a.keepLocal(ctx, r, me)
 			if a.live == nil { // com a partida já na tela, uma falha passageira não apaga nada
 				a.liveMsg = "Não consegui consultar a partida agora: " + err.Error() + ". Tento de novo sozinho."
 			}
 		case err == nil && (a.live == nil || a.live.gid != g.ID):
 			a.liveMsg = ""
 			if g.Map == 11 && goodQueues[g.Queue] && len(g.P) == 10 {
+				if o := a.live; o != nil && o.gid == 0 && o.filled && o.visible() >= g.visible() {
+					o.gid, o.Queue = g.ID, g.Queue // os dados já vieram pelos nomes que o jogo mostra
+					break
+				}
 				l := a.newLive(g, me)
 				if a.live != nil && a.live.gid == 0 {
 					l.ID = a.live.ID // é a mesma partida que o jogo já tinha informado
 				}
 				a.live = l
 				go a.fillLive(ctx, r, l)
-			} else {
-				a.live, a.liveMsg = nil, "Este modo de jogo não é coberto pelo app."
+			} else if a.keepLocal(ctx, r, me); a.live == nil {
+				a.liveMsg = "Este modo de jogo não é coberto pelo app."
 			}
 		}
 		a.mu.Unlock()
@@ -101,13 +120,131 @@ func (a *App) runLive(ctx context.Context, r *Riot, me Account) {
 	}
 }
 
-// keepLocal mantém na tela o que o jogo informou quando a API pública não tem a partida.
-func (a *App) keepLocal() {
+// keepLocal mantém na tela o que o jogo informou quando a API pública não tem a partida,
+// e busca os dados públicos de quem aparece com nome no jogo. Roda com a.mu preso.
+func (a *App) keepLocal(ctx context.Context, r *Riot, me Account) {
 	if a.local == nil {
 		a.live = nil
-	} else if a.live == nil {
+		return
+	}
+	if a.live == nil {
 		a.live = a.localLive()
 	}
+	l := a.live
+	if l.gid != 0 || l.filled {
+		return
+	}
+	for _, p := range l.Players {
+		if p.Me {
+			p.puuid = me.Puuid
+			p.Recent, p.Loaded = []Recent{}, false
+		}
+	}
+	l.filled, l.Loading = true, true
+	go a.fillLive(ctx, r, l)
+}
+
+func (l *Live) visible() (n int) {
+	for _, p := range l.Players {
+		if !p.Hidden {
+			n++
+		}
+	}
+	return
+}
+
+func (g *ActiveGame) visible() (n int) {
+	for _, p := range g.P {
+		if p.Puuid != nil && *p.Puuid != "" {
+			n++
+		}
+	}
+	return
+}
+
+// logLive guarda as últimas respostas para o botão "Copiar diagnóstico". Sem nomes nem chave.
+func (a *App) logLive(t string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if n := len(a.liveLog); n > 0 && strings.HasSuffix(a.liveLog[n-1], t) {
+		a.liveLog = a.liveLog[:n-1]
+	}
+	a.liveLog = append(a.liveLog, time.Now().Format("15:04:05")+" "+t)
+	if len(a.liveLog) > 14 {
+		a.liveLog = a.liveLog[1:]
+	}
+}
+
+// activeByOthers procura a mesma partida pelos outros jogadores dela, quando a consulta
+// pela própria conta volta vazia. Os códigos vêm do cliente e servem só para perguntar à
+// Riot. Quem ela esconde continua escondido: os dados mostrados são os da resposta dela.
+func (a *App) activeByOthers(ctx context.Context, r *Riot, me Account) (g ActiveGame, ok bool) {
+	a.mu.Lock()
+	on := a.cfg.Client && a.local != nil && (a.live == nil || a.live.gid == 0) && time.Since(a.askedOthers) > time.Minute
+	if on {
+		a.askedOthers = time.Now()
+	}
+	a.mu.Unlock()
+	if !on {
+		return g, false
+	}
+	port, pass, open := lockfile()
+	if !open {
+		return g, false
+	}
+	var f struct {
+		Data struct {
+			One []struct {
+				Puuid string `json:"puuid"`
+			} `json:"teamOne"`
+			Two []struct {
+				Puuid string `json:"puuid"`
+			} `json:"teamTwo"`
+		} `json:"gameData"`
+	}
+	if localGet("https://127.0.0.1:"+port+"/lol-gameflow/v1/session", pass, &f) != nil {
+		a.logLive("cliente: não informou a partida")
+		return g, false
+	}
+	asked := 0
+	for _, p := range append(f.Data.One, f.Data.Two...) {
+		if len(p.Puuid) < 30 || p.Puuid == me.Puuid || strings.HasPrefix(p.Puuid, "00000000-") {
+			continue
+		}
+		if ctx.Err() != nil {
+			return g, false
+		}
+		asked++
+		x, err := r.active(ctx, p.Puuid)
+		if err == nil && a.sameGame(x) {
+			a.logLive(fmt.Sprintf("outro jogador: 200, na tentativa %d", asked))
+			return x, true
+		}
+		a.logLive("outro jogador: " + r.said)
+		if err != nil && !errors.Is(err, errNotFound) {
+			break
+		}
+	}
+	if asked == 0 {
+		a.logLive("cliente: não informou outros jogadores")
+	}
+	return g, false
+}
+
+// sameGame confere se é a partida que o jogo informou.
+func (a *App) sameGame(g ActiveGame) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	in := map[string]bool{}
+	for _, p := range a.local {
+		in[p.champ] = true
+	}
+	for _, p := range g.P {
+		if c := a.st.ByID[p.Champ]; c == nil || !in[c.Key] {
+			return false
+		}
+	}
+	return len(g.P) == len(a.local)
 }
 
 func (a *App) newLive(g ActiveGame, me Account) *Live {
@@ -191,6 +328,18 @@ func (a *App) fillLive(ctx context.Context, r *Riot, l *Live) {
 	}
 	set := func(f func()) { a.mu.Lock(); f(); a.mu.Unlock() }
 	for _, p := range order {
+		if p.puuid == "" { // veio do jogo: o Riot ID leva ao código do jogador
+			name, tag, _ := strings.Cut(p.Name, "#")
+			ac, err := r.account(ctx, name, tag)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil || ac.Puuid == "" {
+				set(func() { p.Loaded = true })
+				continue
+			}
+			p.puuid = ac.Puuid
+		}
 		if lg, err := r.leagues(ctx, p.puuid); err == nil {
 			set(func() {
 				for _, e := range lg {
@@ -218,6 +367,9 @@ func (a *App) fillLive(ctx context.Context, r *Riot, l *Live) {
 				}
 				p.Loaded = true
 			})
+			continue
+		}
+		if p.puuid == "" {
 			continue
 		}
 		ids, _ := r.ids(ctx, false, p.puuid, "queue=420&start=0&count=5")
@@ -279,7 +431,7 @@ func (a *App) apiLive(*http.Request) (any, int) {
 		if !a.liveAt.IsZero() {
 			at = a.liveAt.UnixMilli()
 		}
-		return map[string]any{"live": nil, "msg": a.liveMsg, "at": at}, 200
+		return map[string]any{"live": nil, "msg": a.liveMsg, "log": a.liveLog, "at": at}, 200
 	}
 	al, fo := map[string]*LivePlayer{}, map[string]*LivePlayer{}
 	foes := map[string]string{}
@@ -337,7 +489,7 @@ func (a *App) apiLive(*http.Request) (any, int) {
 		q.Recent = append([]Recent{}, p.Recent...)
 		cp.Players = append(cp.Players, &q)
 	}
-	return map[string]any{"live": cp, "lanes": lanes, "tips": tips, "msg": a.liveMsg}, 200
+	return map[string]any{"live": cp, "log": a.liveLog, "lanes": lanes, "tips": tips, "msg": a.liveMsg}, 200
 }
 
 // assignRoles distribui os campeões pelas rotas pela frequência de cada um no elo.

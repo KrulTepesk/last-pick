@@ -102,7 +102,7 @@ body.drag::after{content:"Solte o print aqui";position:fixed;inset:14px;display:
 .bans .pic{border:0;padding:0}.bans .pic img{filter:grayscale(1) brightness(.75)}
 .bans .pic::after{content:"";position:absolute;inset:0;background:linear-gradient(to top right,transparent 46%,var(--foe) 46% 54%,transparent 54%)}
 .ask{background:var(--glass);padding:13px 16px;margin:14px 0 0;border-left:4px solid var(--mark)}
-.ask div{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ask p{margin:4px 0 0;max-width:100ch}.ask{margin-bottom:12px}.ask .btn.main{padding:8px 22px 8px 15px}.ask #diag{padding:8px 15px}.ask div{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .ask .btn{display:flex;gap:8px;align-items:center;padding:4px 12px 4px 4px}
 .picker{margin-top:14px;animation:in .14s}
 .ph2{display:flex;gap:18px;align-items:center;margin-bottom:12px}.ph2 h2{margin:0;flex:1}

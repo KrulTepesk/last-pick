@@ -37,36 +37,38 @@ func defaultConfig() Config {
 }
 
 type App struct {
-	mu       sync.Mutex
-	dir      string
-	cfg      Config
-	key      string
-	st       *Static
-	ag       *Agg
-	reports  map[string]*Report
-	skip     map[string]bool // partidas suas que não servem (remake, outro mapa)
-	me       Account
-	leagues  []LeagueEntry
-	stErr    string
-	errMsg   string
-	keyBad   bool
-	sync     struct{ Done, Total int }
-	dirty    bool
-	vis      *Vision
-	live     *Live
-	liveMsg  string
-	liveAt   time.Time // última resposta sobre a partida atual
-	liveNow  chan bool
-	local    []localPlayer // o que a API local do jogo informou
-	sel      *Select       // seleção de campeões em andamento
-	lastPick string        // o campeão travado na última seleção
-	clientSt string
-	model    *Model
-	upd      Updater
-	fitted   int          // partidas usadas no último ajuste
-	viewed   []string     // últimos campeões abertos em Runas e build
-	hold     atomic.Int64 // até quando a coleta de fundo espera
-	cancel   context.CancelFunc
+	mu          sync.Mutex
+	dir         string
+	cfg         Config
+	key         string
+	st          *Static
+	ag          *Agg
+	reports     map[string]*Report
+	skip        map[string]bool // partidas suas que não servem (remake, outro mapa)
+	me          Account
+	leagues     []LeagueEntry
+	stErr       string
+	errMsg      string
+	keyBad      bool
+	sync        struct{ Done, Total int }
+	dirty       bool
+	vis         *Vision
+	live        *Live
+	liveMsg     string
+	liveAt      time.Time // última resposta sobre a partida atual
+	liveNow     chan bool
+	liveLog     []string
+	askedOthers time.Time
+	local       []localPlayer // o que a API local do jogo informou
+	sel         *Select       // seleção de campeões em andamento
+	lastPick    string        // o campeão travado na última seleção
+	clientSt    string
+	model       *Model
+	upd         Updater
+	fitted      int          // partidas usadas no último ajuste
+	viewed      []string     // últimos campeões abertos em Runas e build
+	hold        atomic.Int64 // até quando a coleta de fundo espera
+	cancel      context.CancelFunc
 }
 
 const wantGames = 100
