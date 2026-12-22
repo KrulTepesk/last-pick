@@ -1,18 +1,22 @@
 {
-  "versao": "0.5.1",
-  "titulo": "Elo e jogos recentes na partida",
+  "versao": "0.5.2",
+  "titulo": "Chave nova da Riot",
   "itens": [
     {
       "tipo": "correcao",
-      "texto": "Quando a Riot não acha a partida pela sua conta, o app procura pelos nicks que o jogo mostra e, com a leitura do cliente ligada, pelos outros jogadores da mesma partida. Quem escolheu se ocultar continua oculto."
+      "texto": "Quando a Riot recusa a chave, o app confere de novo sozinho por 15 minutos em vez de desistir. Chave recém-criada pode demorar a valer."
     },
     {
       "tipo": "melhoria",
-      "texto": "A aba Partida diz o que está faltando e tem um botão para copiar o diagnóstico."
+      "texto": "O app mostra o final da chave salva e o motivo da recusa, para você saber se é a chave certa."
+    },
+    {
+      "tipo": "correcao",
+      "texto": "A descrição pronta para o portal da Riot agora cabe no limite de 1.500 caracteres."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/ultimo-pick/releases/download/v0.5.1/LastPick.exe",
-    "sha256": "6e436a75d7ee38ebae990e98eff54adbddd7c3397e64c65afe1c10186a4f7db9"
+    "url": "https://github.com/KrulTepesk/ultimo-pick/releases/download/v0.5.2/LastPick.exe",
+    "sha256": "3c7f32fb08dc22b9cbc63b261e3eee4b7272a6f75b64b7e4feb3b4a33d98d0e2"
   }
 }
