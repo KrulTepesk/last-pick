@@ -1,34 +1,30 @@
 {
-  "versao": "0.6.0",
-  "titulo": "Resumo da partida, sua evolução e app na bandeja",
+  "versao": "0.7.0",
+  "titulo": "App refeito em Rust, bem mais leve",
   "itens": [
     {
-      "tipo": "novo",
-      "texto": "Resumo automático: quando a partida acaba, o app mostra o que rever, os trechos que pesaram contra o seu oponente, o que foi bem e quantos PdL valeu."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Uma meta por vez: o app escolhe o erro que mais se repete e acompanha. Cumprida 3 vezes seguidas, ele passa para a próxima."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Sua evolução em Meus jogos: mortes, farm, ouro, participação e erros por semana, mais o gráfico de PdL a partir de agora."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Ao fechar a janela, o app continua na bandeja juntando partidas do seu elo. Em Ajustes, Segundo plano, você desliga isso ou faz ele abrir com o Windows."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Avisos do Windows quando a partida é reconhecida, quando o resumo fica pronto e quando sai versão nova."
+      "tipo": "melhoria",
+      "texto": "O programa foi reescrito em Rust. A tela e as funções são as mesmas, e os seus ajustes, partidas e a estatística do elo continuam."
     },
     {
       "tipo": "melhoria",
-      "texto": "O app agora lê até 200 partidas suas, e não só as 100 últimas."
+      "texto": "Muito menos memória: o programa usava mais de 120 MB e agora usa menos de 10 MB, sem contar a janela."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "Abre quase sem usar o processador, e a leitura de print fica pronta na hora e responde em menos da metade do tempo."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "Com o jogo aberto, o que roda no fundo sempre cede a vez para ele. Minimizada, a janela para de consultar e de desenhar."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "A estatística do elo é gravada a cada 5 minutos, e não a cada 45 segundos, para poupar o SSD."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/ultimo-pick/releases/download/v0.6.0/LastPick.exe",
-    "sha256": "cf30b7912fa095b2b1ed34df818e74434ff2ac3f54ab9364cbc09ad1c8ae2b98"
+    "url": "https://github.com/KrulTepesk/ultimo-pick/releases/download/v0.7.0/LastPick.exe",
+    "sha256": "9288bfab38d3267179a25abc2c75ddb494a75d138820532f98462be0226a9eb4"
   }
 }
