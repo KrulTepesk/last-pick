@@ -1,18 +1,46 @@
 {
-  "versao": "0.4.0",
-  "titulo": "Atualização pelo próprio app",
+  "versao": "0.5.0",
+  "titulo": "Agora é Last Pick: runas prontas, visual novo e instalador",
   "itens": [
     {
       "tipo": "novo",
-      "texto": "O app avisa quando sai versão nova e atualiza com um clique. Ele confere ao abrir e a cada 1 hora."
+      "texto": "O app mudou de nome para Last Pick. Sua chave, suas partidas e suas notas vêm junto."
     },
     {
       "tipo": "novo",
-      "texto": "Botão para procurar atualização e lista de novidades em Ajustes."
+      "texto": "Reconhecimento automático: na partida, o app descobre sozinho seu campeão, sua rota, seus aliados e os inimigos. Em Ajustes, Automático, você liga também a leitura da seleção de campeões e da conta logada, sem digitar o nick."
+    },
+    {
+      "tipo": "novo",
+      "texto": "A melhor página de runas do seu campeão aparece no Draft e na Partida, com feitiços, itens em ordem e habilidades."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Instalador: você escolhe a pasta e os atalhos, e remove o app pelas configurações do Windows."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Cinco temas em Ajustes, Aparência: Petróleo, Neon, Lua de sangue, Noite azul e Floresta élfica."
+    },
+    {
+      "tipo": "correcao",
+      "texto": "O print da seleção agora é lido desde o primeiro campeão escolhido e também quando seus aliados usam skins."
+    },
+    {
+      "tipo": "correcao",
+      "texto": "A aba Partida explica quando a Riot esconde a sua partida, o que acontece com o Modo Streamer, e tem um botão para conferir na hora."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "Draft redesenhado, com a melhor opção em destaque, e Ajustes separados por assunto."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "Trocar de aba e marcar campeões ficou mais rápido, e a tela não pisca mais quando chegam dados novos."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/ultimo-pick/releases/download/v0.4.0/UltimoPick.exe",
-    "sha256": "be306ba4af8372a5524c34428fe7cb0dfcd4a0a8029ff666bb6dd8ed3796b531"
+    "url": "https://github.com/KrulTepesk/ultimo-pick/releases/download/v0.5.0/LastPick.exe",
+    "sha256": "24233c0ec464baf0a9f51b158fb46749c44517e371deeaa9f99b496b64f109eb"
   }
 }
