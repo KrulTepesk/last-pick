@@ -1,0 +1,39 @@
+[
+  {
+    "versao": "0.4.0",
+    "data": "2026-12-22",
+    "titulo": "Atualização pelo próprio app",
+    "itens": [
+      {"tipo": "novo", "texto": "O app avisa quando sai versão nova e atualiza com um clique. Ele confere ao abrir e a cada 1 hora."},
+      {"tipo": "novo", "texto": "Botão para procurar atualização e lista de novidades em Ajustes."}
+    ]
+  },
+  {
+    "versao": "0.3.0",
+    "data": "2026-12-22",
+    "titulo": "Sugestões testadas e builds por ordem de compra",
+    "itens": [
+      {"tipo": "novo", "texto": "O app aprende o peso de cada fator do draft com partidas do seu elo e testa o próprio acerto."},
+      {"tipo": "novo", "texto": "Builds com 1º, 2º e 3º item, ordem das habilidades e o que muda contra cada time."},
+      {"tipo": "correcao", "texto": "Corrigidos: bota do atirador que sumia da build, histórico travado por uma partida com erro, app aberto duas vezes e nome oculto na aba Partida."}
+    ]
+  },
+  {
+    "versao": "0.2.0",
+    "data": "2026-12-22",
+    "titulo": "Leitura de print e dados da partida",
+    "itens": [
+      {"tipo": "novo", "texto": "Cole o print da seleção e o app preenche campeões, banimentos e a sua rota."},
+      {"tipo": "novo", "texto": "Aba Partida com elo, maestria e jogos recentes de aliados e inimigos."},
+      {"tipo": "melhoria", "texto": "Visual novo e dicas com taxa de vitória, número de partidas e confiança."}
+    ]
+  },
+  {
+    "versao": "0.1.0",
+    "data": "2026-12-22",
+    "titulo": "Primeira versão",
+    "itens": [
+      {"tipo": "novo", "texto": "Draft, runas e builds e análise das suas partidas."}
+    ]
+  }
+]

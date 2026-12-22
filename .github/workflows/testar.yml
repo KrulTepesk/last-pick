@@ -1,0 +1,63 @@
+# Roda em todo envio para a main e antes de cada publicação.
+name: Testar
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["versao.json", "**.md"]
+  workflow_call:
+    inputs:
+      versao:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - run: go vet ./... && GOOS=windows go vet ./...
+      - run: go test -race ./...
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      VERSAO: ${{ inputs.versao }}
+      CGO_ENABLED: "0"
+    defaults:
+      run: {shell: pwsh}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - name: Compilar
+        run: |
+          if (-not $env:VERSAO) {
+            $env:VERSAO = (Get-Content changelog.json -Raw -Encoding utf8 | ConvertFrom-Json)[0].versao
+            "VERSAO=$env:VERSAO" >> $env:GITHUB_ENV
+          }
+          go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --file-version $env:VERSAO --product-version $env:VERSAO
+          if ($LASTEXITCODE) { exit 1 }
+          go build -trimpath -ldflags "-H windowsgui -X main.appVersion=$env:VERSAO" -o UltimoPick.exe .
+          if ($LASTEXITCODE) { exit 1 }
+      - name: A janela abre e carrega os dados reais do LoL?
+        run: ./.github/janela.ps1
+      - name: A atualização troca o programa e reabre?
+        run: ./.github/troca.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prints
+          path: prints
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programa
+          path: UltimoPick.exe
