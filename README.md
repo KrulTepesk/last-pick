@@ -33,16 +33,13 @@ Last Pick não é endossado pela Riot Games e não reflete as visões ou opiniõ
 
 ## Compilar
 
-Com Go instalado:
+Com [Rust](https://rustup.rs) instalado, no Windows:
 
-    go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64
-    go build -trimpath -ldflags "-H windowsgui" -o LastPick.exe .
+    cargo build --release
 
-Instalador, com o [NSIS](https://nsis.sourceforge.io) e o `LastPick.exe` já compilado:
+O programa fica em `target/release/LastPick.exe`. Até a versão 0.6.0 o app era em Go; esse código está na etiqueta `v0.6.0`.
 
-    makensis -DVERSAO=0.5.0 instalador/instalador.nsi
-
-Testes: `go test ./...`
+Testes: `cargo test`
 
 | Arquivo | O que tem |
 | --- | --- |

@@ -3,9 +3,13 @@ $ErrorActionPreference = 'Stop'
 $pasta = Join-Path $env:RUNNER_TEMP 'troca'; $serv = Join-Path $env:RUNNER_TEMP 'servidor'
 New-Item -ItemType Directory -Force $pasta, $serv | Out-Null
 $env:LASTPICK_DIR = Join-Path $env:RUNNER_TEMP 'dados'
-$base = '-H windowsgui -X main.updateBase=http://127.0.0.1:9922'
-go build -trimpath -ldflags "$base -X main.appVersion=$env:VERSAO" -o "$pasta/LastPick.exe" .
-go build -trimpath -ldflags "$base -X main.appVersion=99.0.0" -o "$serv/LastPick.exe" .
+$env:LASTPICK_ATUALIZA = 'http://127.0.0.1:9922'
+foreach ($x in @(@($env:VERSAO, $pasta), @('99.0.0', $serv))) {
+  $env:LASTPICK_VERSAO = $x[0]
+  cargo build --locked --release --target-dir "$env:RUNNER_TEMP/teste"
+  if ($LASTEXITCODE) { throw 'nao compilou' }
+  Copy-Item "$env:RUNNER_TEMP/teste/release/LastPick.exe" $x[1]
+}
 $sha = (Get-FileHash "$serv/LastPick.exe" -Algorithm SHA256).Hash
 @{versao='99.0.0'; titulo='Teste'; itens=@(); windows=@{url='http://127.0.0.1:9922/LastPick.exe'; sha256=$sha}} | ConvertTo-Json -Depth 5 | Set-Content "$serv/versao.json" -Encoding utf8NoBOM
 $http = Start-Process python -ArgumentList '-m','http.server','9922','--bind','127.0.0.1','--directory',$serv -PassThru

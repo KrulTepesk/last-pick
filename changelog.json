@@ -1,5 +1,13 @@
 [
   {
+    "versao": "0.7.0",
+    "data": "2026-12-22",
+    "titulo": "App refeito em Rust",
+    "itens": [
+      {"tipo": "melhoria", "texto": "O programa foi reescrito em Rust. A tela e as funções são as mesmas, e os seus ajustes, partidas e a estatística do elo continuam."}
+    ]
+  },
+  {
     "versao": "0.6.0",
     "data": "2026-12-22",
     "titulo": "Resumo da partida, sua evolução e app na bandeja",
