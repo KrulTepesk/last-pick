@@ -23,7 +23,7 @@ import (
 var uiFS embed.FS
 
 // selfTest é o arquivo onde a publicação automática confere que a janela funciona.
-var selfTest = os.Getenv("ULTIMOPICK_AUTOTESTE")
+var selfTest = os.Getenv("LASTPICK_AUTOTESTE")
 
 var keyRe = regexp.MustCompile(`^RGAPI-[0-9a-fA-F-]{36}$`)
 
@@ -72,10 +72,19 @@ func (a *App) serve() (url string, err error) {
 	})
 	api("GET /api/matches", a.apiMatches)
 	api("GET /api/live", a.apiLive)
+	api("POST /api/detect", a.apiDetect)
+	api("POST /api/live/now", a.apiLiveNow)
 	api("POST /api/print", a.apiPrint)
 	api("POST /api/rows", a.apiRows)
 	mux.HandleFunc("GET /ocr/{file}", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, uiFS, "ui/ocr/"+filepath.Base(r.PathValue("file")))
+	})
+	api("POST /api/titlebar", func(r *http.Request) (any, int) {
+		var in struct{ Color string }
+		if read(r, &in) == nil {
+			titleBar(in.Color)
+		}
+		return map[string]bool{"ok": true}, 200
 	})
 	api("POST /api/portal", func(*http.Request) (any, int) {
 		if err := openURL("https://developer.riotgames.com/"); err != nil {
@@ -144,7 +153,8 @@ func (a *App) apiState(r *http.Request) (any, int) {
 	}
 	return map[string]any{"liveId": liveID, "canRead": a.vis != nil, "ready": a.st != nil, "staticError": a.stErr, "version": ver, "hasKey": a.key != "", "keyBad": a.keyBad, "error": a.errMsg,
 		"riotId": id, "platform": c.Platform, "tiers": c.Tiers, "collect": c.Collect, "styles": c.Styles, "notes": notes, "ui": maps.Clone(c.UI), "update": a.upd.state(), "model": a.model,
-		"leagues": out, "games": len(a.reports), "syncDone": a.sync.Done, "syncTotal": a.sync.Total, "eloGames": a.ag.games(), "app": appVersion}, 200
+		"leagues": out, "games": len(a.reports), "syncDone": a.sync.Done, "syncTotal": a.sync.Total, "eloGames": a.ag.games(), "app": appVersion,
+		"sel": a.sel, "client": c.Client, "clientSt": a.clientSt, "noLive": c.NoLive}, 200
 }
 
 func (a *App) apiStatic(*http.Request) (any, int) {
@@ -168,6 +178,8 @@ func (a *App) apiConfig(r *http.Request) (any, int) {
 		Tiers    []string          `json:"tiers"`
 		Collect  *bool             `json:"collect"`
 		Styles   Styles            `json:"styles"`
+		NoLive   *bool             `json:"noLive"`
+		Client   *bool             `json:"client"`
 		Forget   bool              `json:"forgetKey"`
 		UI       map[string]string `json:"ui"`
 	}
@@ -209,6 +221,7 @@ func (a *App) apiConfig(r *http.Request) (any, int) {
 		a.key, a.cfg.KeyEnc, again = "", "", true
 	}
 	if in.RiotID != nil && strings.TrimSpace(*in.RiotID) != a.cfg.RiotID {
+		a.cfg.AutoID = false
 		a.cfg.RiotID, again = strings.TrimSpace(*in.RiotID), true
 	}
 	if in.Platform != nil && *in.Platform != a.cfg.Platform {
@@ -219,6 +232,12 @@ func (a *App) apiConfig(r *http.Request) (any, int) {
 	}
 	if in.Collect != nil && *in.Collect != a.cfg.Collect {
 		a.cfg.Collect, again = *in.Collect, true
+	}
+	if in.NoLive != nil {
+		a.cfg.NoLive = *in.NoLive
+	}
+	if in.Client != nil {
+		a.cfg.Client = *in.Client
 	}
 	for k, v := range in.UI {
 		if len(k) < 20 && len(v) < 40 && len(a.cfg.UI) < 20 {
@@ -323,6 +342,21 @@ func imgURL(ver, kind, p string) string {
 }
 
 func (a *App) loadImage(ver, kind, p string) ([]byte, error) {
+	if kind == "thumb" { // a arte reduzida: a tela usa muitas ao mesmo tempo
+		f := filepath.Join(a.dir, "arte", "p-"+safeName(p))
+		if b, err := os.ReadFile(f); err == nil && len(b) > 0 {
+			return b, nil
+		}
+		b, err := a.loadImage(ver, "art", p)
+		if err != nil {
+			return nil, err
+		}
+		if s, err := smaller(b, 480); err == nil {
+			writeAtomic(f, s)
+			return s, nil
+		}
+		return b, nil
+	}
 	u := imgURL(ver, kind, p)
 	if u == "" || !imgRe.MatchString(p) || strings.Contains(p, "..") {
 		return nil, errNotFound
@@ -402,6 +436,7 @@ func (a *App) preload(st *Static) {
 	for k, c := range st.Champs {
 		if b, err := a.loadImage(st.Version, "art", c.Alias+"_0.jpg"); err == nil {
 			art[k] = b
+			a.loadImage(st.Version, "thumb", c.Alias+"_0.jpg")
 			ic[k], _ = a.loadImage(st.Version, "champion", c.Alias+".png")
 		}
 	}
@@ -443,6 +478,6 @@ func (a *App) image(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
-	w.Header().Set("Cache-Control", "max-age=86400")
+	w.Header().Set("Cache-Control", "max-age=604800, immutable")
 	w.Write(b)
 }

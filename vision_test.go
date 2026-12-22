@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,14 +19,14 @@ func realVision(t *testing.T) *Vision {
 	if realV != nil {
 		return realV
 	}
-	if os.Getenv("ULTIMOPICK_ARTE") == "" {
-		t.Skip("defina ULTIMOPICK_ARTE com as artes baixadas")
+	if os.Getenv("LASTPICK_ARTE") == "" {
+		t.Skip("defina LASTPICK_ARTE com as artes baixadas")
 	}
 	art, ic := map[string][]byte{}, map[string][]byte{}
 	for k, r := range traitRows() {
-		if b, err := os.ReadFile(filepath.Join(os.Getenv("ULTIMOPICK_ARTE"), "centered", r.alias+"_0.jpg")); err == nil {
+		if b, err := os.ReadFile(filepath.Join(os.Getenv("LASTPICK_ARTE"), "centered", r.alias+"_0.jpg")); err == nil {
 			art[k] = b
-			ic[k], _ = os.ReadFile(filepath.Join(os.Getenv("ULTIMOPICK_ARTE"), "icones", r.alias+".png"))
+			ic[k], _ = os.ReadFile(filepath.Join(os.Getenv("LASTPICK_ARTE"), "icones", r.alias+".png"))
 		}
 	}
 	if len(art) == 0 {
@@ -37,7 +40,7 @@ func realVision(t *testing.T) *Vision {
 
 func TestReference(t *testing.T) {
 	v := realVision(t)
-	fs, _ := filepath.Glob(filepath.Join(os.Getenv("ULTIMOPICK_ARTE"), "referencia.*"))
+	fs, _ := filepath.Glob(filepath.Join(os.Getenv("LASTPICK_ARTE"), "referencia.*"))
 	if len(fs) == 0 {
 		t.Skip()
 	}
@@ -49,7 +52,7 @@ func TestReference(t *testing.T) {
 
 func TestSynthetic(t *testing.T) {
 	v := realVision(t)
-	fs, _ := filepath.Glob(filepath.Join(os.Getenv("ULTIMOPICK_ARTE"), "telas", "*.json"))
+	fs, _ := filepath.Glob(filepath.Join(os.Getenv("LASTPICK_ARTE"), "telas", "*.json"))
 	okP, tot, wrong, bans, btot, fails := 0, 0, 0, 0, 0, 0
 	var worst time.Duration
 	for _, f := range fs {
@@ -96,4 +99,24 @@ func TestSynthetic(t *testing.T) {
 		}
 	}
 	t.Logf("retratos %d/%d, errados %d, bans %d/%d, falhas %d, pior tempo %v", okP, tot, wrong, bans, btot, fails, worst)
+}
+
+func TestSmaller(t *testing.T) {
+	im := image.NewRGBA(image.Rect(0, 0, 1280, 720))
+	for i := range im.Pix {
+		im.Pix[i] = 200
+	}
+	var b bytes.Buffer
+	png.Encode(&b, im)
+	s, err := smaller(b.Bytes(), 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, _, err := image.Decode(bytes.NewReader(s))
+	if err != nil || o.Bounds().Dx() != 480 || o.Bounds().Dy() != 270 {
+		t.Fatal(err, o.Bounds())
+	}
+	if r, _, _, _ := o.At(479, 269).RGBA(); r>>8 < 196 || r>>8 > 204 {
+		t.Fatal("cor mudou", r>>8)
+	}
 }

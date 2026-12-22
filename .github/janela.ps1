@@ -2,9 +2,9 @@
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force prints | Out-Null
 $aviso = Join-Path $env:RUNNER_TEMP 'janela.json'
-$env:ULTIMOPICK_AUTOTESTE = $aviso
-$env:ULTIMOPICK_DIR = Join-Path $env:RUNNER_TEMP 'dados'
-$p = Start-Process ./UltimoPick.exe -PassThru
+$env:LASTPICK_AUTOTESTE = $aviso
+$env:LASTPICK_DIR = Join-Path $env:RUNNER_TEMP 'dados'
+$p = Start-Process ./LastPick.exe -PassThru
 $ok = $false
 for ($i = 0; $i -lt 100 -and -not $ok; $i++) {
   Start-Sleep 2
@@ -23,5 +23,5 @@ $b.Save((Join-Path (Get-Location) 'prints/janela.png'))
 if (Test-Path $aviso) { Get-Content $aviso -Raw }
 $p.CloseMainWindow() | Out-Null
 if (-not $p.WaitForExit(15000)) { $p.Kill(); throw 'O app nao fechou pelo X' }
-Remove-Item Env:ULTIMOPICK_AUTOTESTE
+Remove-Item Env:LASTPICK_AUTOTESTE
 if (-not $ok) { throw 'A janela nao carregou' }

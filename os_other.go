@@ -12,3 +12,5 @@ func openURL(string) error               { return nil }
 func alreadyOpen() bool                  { return false }
 func flashWindow()                       {}
 func waitPid(int)                        {}
+func titleBar(string)                    {}
+func noteVersion()                       {}

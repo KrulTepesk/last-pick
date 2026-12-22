@@ -3,13 +3,17 @@ package main
 import (
 	"encoding/base64"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"syscall"
 	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
+	"golang.org/x/sys/windows/registry"
 )
 
 // a janela do Windows precisa viver sempre na mesma thread
@@ -64,23 +68,30 @@ func unprotect(s string) (string, error) {
 
 func alert(s string) {
 	t, _ := syscall.UTF16PtrFromString(s)
-	c, _ := syscall.UTF16PtrFromString("Último Pick")
+	c, _ := syscall.UTF16PtrFromString("Last Pick")
 	pMsg.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40)
 }
 
 // alreadyOpen traz para a frente a janela que já existe.
 func alreadyOpen() bool {
-	n, _ := syscall.UTF16PtrFromString("Local\\UltimoPick")
+	// a versão antiga, com o outro nome, usaria os mesmos dados ao mesmo tempo
+	o, _ := syscall.UTF16PtrFromString("Local\\UltimoPick")
+	if h, _, _ := kernel32.NewProc("OpenMutexW").Call(0x100000, 0, uintptr(unsafe.Pointer(o))); h != 0 {
+		syscall.CloseHandle(syscall.Handle(h))
+		alert("O Último Pick, nome antigo deste app, está aberto. Feche ele e abra o Last Pick de novo. Seus dados continuam.")
+		return true
+	}
+	n, _ := syscall.UTF16PtrFromString("Local\\LastPick")
 	if _, _, e := pMutex.Call(0, 0, uintptr(unsafe.Pointer(n))); e != syscall.ERROR_ALREADY_EXISTS {
 		return false
 	}
 	c, _ := syscall.UTF16PtrFromString("webview")
-	t, _ := syscall.UTF16PtrFromString("Último Pick")
+	t, _ := syscall.UTF16PtrFromString("Last Pick")
 	if h, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(t))); h != 0 {
 		user32.NewProc("ShowWindow").Call(h, 9)
 		user32.NewProc("SetForegroundWindow").Call(h)
 	} else {
-		alert("O Último Pick já está aberto.")
+		alert("O Last Pick já está aberto.")
 	}
 	return true
 }
@@ -103,10 +114,12 @@ func window(url, dir string) {
 		}
 		return int(v)
 	}
+	// sem isto a janela pisca em branco antes de a página aparecer
+	os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FF0D1A21")
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus: true,
 		DataPath:  filepath.Join(dir, "janela"),
-		WindowOptions: webview2.WindowOptions{Title: "Último Pick", Width: uint(fit(1240*scale, sw)), Height: uint(fit(820*scale, sh)),
+		WindowOptions: webview2.WindowOptions{Title: "Last Pick", Width: uint(fit(1240*scale, sw)), Height: uint(fit(820*scale, sh)),
 			IconId: 1, Center: true},
 	})
 	if w == nil {
@@ -121,11 +134,7 @@ func window(url, dir string) {
 	}
 	defer w.Destroy()
 	w.SetSize(fit(980*scale, sw), fit(640*scale, sh), webview2.HintMin)
-	// barra de título escura, combinando com o app (Windows 10 2004 ou mais novo)
-	dark := int32(1)
-	if p := syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute"); p.Find() == nil {
-		p.Call(uintptr(w.Window()), 20, uintptr(unsafe.Pointer(&dark)), 4)
-	}
+	titleBar("#0d1a21")
 	w.Navigate(url)
 	w.Run()
 }
@@ -136,7 +145,7 @@ func openURL(u string) error {
 
 func myWindow() uintptr {
 	c, _ := syscall.UTF16PtrFromString("webview")
-	t, _ := syscall.UTF16PtrFromString("Último Pick")
+	t, _ := syscall.UTF16PtrFromString("Last Pick")
 	h, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(t)))
 	return h
 }
@@ -164,4 +173,36 @@ func waitPid(pid int) {
 	}
 	defer syscall.CloseHandle(h)
 	syscall.WaitForSingleObject(h, 30000)
+}
+
+// titleBar pinta a barra de título com a cor do tema: escura no Windows 10 e na cor
+// exata no Windows 11.
+func titleBar(hex string) {
+	h := myWindow()
+	p := syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
+	n, err := strconv.ParseUint(strings.TrimPrefix(hex, "#"), 16, 32)
+	if h == 0 || p.Find() != nil || err != nil {
+		return
+	}
+	dark, cor := uint32(1), uint32(n>>16&0xff|n&0xff00|n&0xff<<16)
+	p.Call(h, 20, uintptr(unsafe.Pointer(&dark)), 4)
+	p.Call(h, 35, uintptr(unsafe.Pointer(&cor)), 4)
+}
+
+// noteVersion mantém certa a versão que o Windows mostra em Aplicativos: o instalador
+// grava a dele, e depois o app se atualiza sozinho.
+func noteVersion() {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\LastPick`, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return // usado sem instalar
+	}
+	defer k.Close()
+	exe, err := os.Executable()
+	dir, _, e2 := k.GetStringValue("InstallLocation")
+	if err != nil || e2 != nil || !strings.EqualFold(filepath.Clean(dir), filepath.Dir(exe)) {
+		return
+	}
+	if v, _, _ := k.GetStringValue("DisplayVersion"); v != appVersion {
+		k.SetStringValue("DisplayVersion", appVersion)
+	}
 }

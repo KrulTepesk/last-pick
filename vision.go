@@ -5,7 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/draw"
-	_ "image/jpeg"
+	"image/jpeg"
 	_ "image/png"
 	"math"
 	"runtime"
@@ -289,10 +289,13 @@ type Client struct {
 }
 
 type PrintRes struct {
-	Client Client   `json:"client"`
-	Allies []string `json:"allies"` // de cima para baixo, "" quando vazio
-	Foes   []string `json:"foes"`
-	Bans   []string `json:"bans"`
+	Client Client     `json:"client"`
+	Allies []string   `json:"allies"` // de cima para baixo, "" quando vazio
+	Foes   []string   `json:"foes"`
+	Bans   []string   `json:"bans"`
+	Sure   bool       `json:"sure"`          // as imagens bastam; senão o texto ao lado precisa confirmar
+	Alt    []PrintRes `json:"alt,omitempty"` // outras posições possíveis da janela
+	Whole  bool       `json:"whole"`         // o cliente foi achado dentro de um print maior
 	scores []float32
 	hits   []hit
 }
@@ -380,7 +383,7 @@ func (v *Vision) read(g *integral, c Client) (r PrintRes, n int) {
 }
 
 // locate acha a janela do cliente dentro de um print da tela inteira.
-func (v *Vision) locate(g *integral, shrink float64) (Client, bool) {
+func (v *Vision) locate(g *integral, shrink float64) []Client {
 	type cand struct {
 		c Client
 		s float64
@@ -468,9 +471,12 @@ func (v *Vision) locate(g *integral, shrink float64) (Client, bool) {
 	var bs float64
 	var bc Client
 	bn := 0
+	var tried []cand
 	for i := 0; i < len(out) && i < 24; i++ {
 		r, _ := v.read(g, out[i].c)
-		if s, n := r.weight(); s > bs {
+		s, n := r.weight()
+		tried = append(tried, cand{out[i].c, s})
+		if s > bs {
 			bs, bn, bc = s, n, out[i].c
 		}
 		if bn >= 14 {
@@ -478,7 +484,7 @@ func (v *Vision) locate(g *integral, shrink float64) (Client, bool) {
 		}
 	}
 	if bn == 0 {
-		return bc, false
+		return nil
 	}
 	// parte do retrato mais certo e testa em que linha, lado e tamanho ele se encaixa
 	r, _ := v.read(g, bc)
@@ -496,13 +502,29 @@ func (v *Vision) locate(g *integral, shrink float64) (Client, bool) {
 					continue
 				}
 				r, _ := v.read(g, c)
-				if s, n := r.weight(); s > bs {
+				s, n := r.weight()
+				tried = append(tried, cand{c, s})
+				if s > bs {
 					bs, bn, bc = s, n, c
 				}
 			}
 		}
 	}
-	return bc, bn >= 2
+	// as melhores posições diferentes entre si, da mais provável para a menos
+	sort.SliceStable(tried, func(i, j int) bool { return tried[i].s > tried[j].s })
+	var res []Client
+	for _, t := range tried {
+		far := t.s > 0
+		for _, o := range res {
+			far = far && (math.Abs(o.X-t.c.X) > .02*o.W || math.Abs(o.Y-t.c.Y) > .02*o.W || math.Abs(o.W-t.c.W) > .04*o.W)
+		}
+		if far {
+			if res = append(res, t.c); len(res) == 5 {
+				break
+			}
+		}
+	}
+	return res
 }
 
 // weight mede o quanto uma posição da janela explica o print: retratos e banimentos.
@@ -516,7 +538,7 @@ func (r PrintRes) weight() (s float64, n int) {
 	return
 }
 
-var errPrint = errors.New("não reconheci a seleção de campeões. Clique na janela do LoL, aperte Alt+PrtSc e cole aqui, depois que alguém já tiver escolhido")
+var errPrint = errors.New("não achei a seleção de campeões nesse print. Clique na janela do LoL, aperte Alt+PrtSc e cole aqui")
 
 func (v *Vision) analyze(b []byte) (PrintRes, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
@@ -537,23 +559,35 @@ func (v *Vision) analyze(b []byte) (PrintRes, error) {
 	}
 	g := newIntegral(rgba)
 	var best PrintRes
-	n := 0
-	total := 0
+	n, total := 0, 0
 	if a := float64(g.w) / float64(g.h); a > 1.73 && a < 1.83 {
 		best, n = v.read(g, Client{0, 0, float64(g.w)})
 		_, total = best.weight()
 	}
-	if total < 6 {
-		if c, ok := v.locate(g, float64(k)); ok {
+	best.Sure = n > 0 && total >= 6
+	if !best.Sure {
+		for _, c := range v.locate(g, float64(k)) {
 			r, m := v.read(g, v.adjust(g, c))
-			// dentro da tela inteira só vale com bastante evidência; melhor avisar que chutar
-			if _, t := r.weight(); t >= 7 && t > total {
-				best, n, total = r, m, t
+			_, t := r.weight()
+			// no começo da seleção, ou com skins, poucas imagens batem: a janela provável
+			// segue adiante e só vale se os nomes escritos confirmarem
+			r.Whole, r.Sure = true, m > 0 && t >= 7
+			f := float64(k)
+			r.Client = Client{r.Client.X * f, r.Client.Y * f, r.Client.W * f}
+			if r.Sure {
+				return r, nil
 			}
+			best.Alt = append(best.Alt, r)
 		}
 	}
-	if n < 1 || total < 6 {
-		return PrintRes{}, errPrint
+	if best.Client.W == 0 {
+		if len(best.Alt) == 0 {
+			return PrintRes{}, errPrint
+		}
+		alt := best.Alt[1:]
+		best = best.Alt[0]
+		best.Alt = alt
+		return best, nil
 	}
 	f := float64(k)
 	best.Client = Client{best.Client.X * f, best.Client.Y * f, best.Client.W * f}
@@ -578,4 +612,32 @@ func shrinkBy(im *image.RGBA, k int) *image.RGBA {
 		}
 	}
 	return o
+}
+
+// smaller reduz uma imagem para a largura pedida, pela média de cada bloco.
+func smaller(b []byte, width int) ([]byte, error) {
+	im, _, err := image.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	g := newIntegral(toRGBA(im))
+	if g.w <= width {
+		return b, nil
+	}
+	h := g.h * width / g.w
+	o := image.NewRGBA(image.Rect(0, 0, width, h))
+	for y := 0; y < h; y++ {
+		y0, y1 := y*g.h/h, max((y+1)*g.h/h, y*g.h/h+1)
+		for x := 0; x < width; x++ {
+			x0, x1 := x*g.w/width, max((x+1)*g.w/width, x*g.w/width+1)
+			i := y*o.Stride + x*4
+			for c := 0; c < 3; c++ {
+				o.Pix[i+c] = uint8(g.mean(c, x0, y0, x1, y1) + .5)
+			}
+			o.Pix[i+3] = 255
+		}
+	}
+	var buf bytes.Buffer
+	err = jpeg.Encode(&buf, o, &jpeg.Options{Quality: 84})
+	return buf.Bytes(), err
 }

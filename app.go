@@ -25,7 +25,10 @@ type Config struct {
 	Collect  bool              `json:"collect"`
 	Styles   Styles            `json:"styles"`
 	Notes    map[string]string `json:"notes"`
-	UI       map[string]string `json:"ui"` // rota escolhida e outras lembranças da janela
+	AutoID   bool              `json:"autoId"` // conta descoberta pelo app, que acompanha o cliente
+	NoLive   bool              `json:"noLive"` // não reconhecer a partida pela API local do jogo
+	Client   bool              `json:"client"` // ler a seleção de campeões do cliente
+	UI       map[string]string `json:"ui"`     // rota escolhida e outras lembranças da janela
 }
 
 func defaultConfig() Config {
@@ -34,30 +37,36 @@ func defaultConfig() Config {
 }
 
 type App struct {
-	mu      sync.Mutex
-	dir     string
-	cfg     Config
-	key     string
-	st      *Static
-	ag      *Agg
-	reports map[string]*Report
-	skip    map[string]bool // partidas suas que não servem (remake, outro mapa)
-	me      Account
-	leagues []LeagueEntry
-	stErr   string
-	errMsg  string
-	keyBad  bool
-	sync    struct{ Done, Total int }
-	dirty   bool
-	vis     *Vision
-	live    *Live
-	liveMsg string
-	model   *Model
-	upd     Updater
-	fitted  int          // partidas usadas no último ajuste
-	viewed  []string     // últimos campeões abertos em Runas e build
-	hold    atomic.Int64 // até quando a coleta de fundo espera
-	cancel  context.CancelFunc
+	mu       sync.Mutex
+	dir      string
+	cfg      Config
+	key      string
+	st       *Static
+	ag       *Agg
+	reports  map[string]*Report
+	skip     map[string]bool // partidas suas que não servem (remake, outro mapa)
+	me       Account
+	leagues  []LeagueEntry
+	stErr    string
+	errMsg   string
+	keyBad   bool
+	sync     struct{ Done, Total int }
+	dirty    bool
+	vis      *Vision
+	live     *Live
+	liveMsg  string
+	liveAt   time.Time // última resposta sobre a partida atual
+	liveNow  chan bool
+	local    []localPlayer // o que a API local do jogo informou
+	sel      *Select       // seleção de campeões em andamento
+	lastPick string        // o campeão travado na última seleção
+	clientSt string
+	model    *Model
+	upd      Updater
+	fitted   int          // partidas usadas no último ajuste
+	viewed   []string     // últimos campeões abertos em Runas e build
+	hold     atomic.Int64 // até quando a coleta de fundo espera
+	cancel   context.CancelFunc
 }
 
 const wantGames = 100
@@ -65,7 +74,7 @@ const wantGames = 100
 var goodQueues = map[int]bool{420: true, 440: true, 400: true, 430: true, 480: true, 490: true}
 
 func newApp(dir string) *App {
-	a := &App{dir: dir, cfg: defaultConfig(), ag: newAgg(), reports: map[string]*Report{}, skip: map[string]bool{}, model: guessModel(0)}
+	a := &App{dir: dir, cfg: defaultConfig(), ag: newAgg(), reports: map[string]*Report{}, skip: map[string]bool{}, model: guessModel(0), liveNow: make(chan bool, 1)}
 	if b, err := os.ReadFile(filepath.Join(dir, "config.json")); err == nil {
 		if json.Unmarshal(b, &a.cfg) != nil {
 			a.cfg = defaultConfig()
@@ -107,6 +116,8 @@ func (a *App) start() {
 		}
 		a.restart()
 	}()
+	go a.runLocal()
+	go a.runSelect()
 	go func() {
 		for range time.Tick(45 * time.Second) {
 			a.save()
@@ -214,7 +225,7 @@ func (a *App) restart() {
 	a.me, a.leagues = Account{}, nil
 	a.reports, a.skip = map[string]*Report{}, map[string]bool{}
 	a.sync.Done, a.sync.Total = 0, 0
-	a.live, a.liveMsg = nil, ""
+	a.live, a.liveMsg, a.liveAt = nil, "", time.Time{}
 	if a.ag.Tier != a.tierKey() {
 		if a.dirty {
 			saveGob(a.aggFile(a.ag.Tier), a.ag)

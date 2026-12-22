@@ -24,7 +24,7 @@ import (
 // confere, troca o próprio .exe e reabre.
 
 const (
-	repo        = "KrulTepesk/ultimo-pick"
+	repo        = "KrulTepesk/last-pick"
 	releasesURL = "https://github.com/" + repo + "/releases/latest"
 	exeLimit    = 200 << 20
 )
@@ -86,7 +86,7 @@ func getJSON(url, accept string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "UltimoPick")
+	req.Header.Set("User-Agent", "LastPick")
 	if accept != "" {
 		req.Header.Set("Accept", accept)
 	}
@@ -176,8 +176,12 @@ func allowedPrefix() string {
 	return "https://github.com/" + repo + "/releases/download/"
 }
 
+// oldPrefix é o endereço de quando o projeto se chamava ultimo-pick. O versao.json ainda
+// usa esse endereço, que o GitHub encaminha, porque a 0.4.0 só aceita ele.
+const oldPrefix = "https://github.com/KrulTepesk/ultimo-pick/releases/download/"
+
 func (u *Updater) download(m *Manifest) ([]byte, error) {
-	if !strings.HasPrefix(m.Windows.URL, allowedPrefix()) || strings.Contains(m.Windows.URL, "..") {
+	if !strings.HasPrefix(m.Windows.URL, allowedPrefix()) && (updateBase != "" || !strings.HasPrefix(m.Windows.URL, oldPrefix)) || strings.Contains(m.Windows.URL, "..") {
 		return nil, errors.New("o endereço da atualização não é do repositório oficial")
 	}
 	hc := &http.Client{Timeout: 15 * time.Minute}
@@ -225,7 +229,7 @@ func sibling(exe, tag string) string {
 func swapExe(exe string, b []byte) error {
 	fresh, old := sibling(exe, "novo"), sibling(exe, "antigo")
 	if err := os.WriteFile(fresh, b, 0o755); err != nil {
-		return errors.New("não consegui gravar na pasta do app. Mova o UltimoPick.exe para uma pasta sua, como Documentos, e tente de novo")
+		return errors.New("não consegui gravar na pasta do app. Mova o LastPick.exe para uma pasta sua, como Documentos, e tente de novo")
 	}
 	time.Sleep(antivirusWait) // dá tempo de o antivírus olhar o arquivo
 	if fi, err := os.Stat(fresh); err != nil || fi.Size() != int64(len(b)) {

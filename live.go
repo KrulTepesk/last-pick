@@ -40,6 +40,7 @@ type LivePlayer struct {
 	Recent  []Recent `json:"recent"`
 	Loaded  bool     `json:"loaded"`
 	puuid   string
+	team    int
 	champID int
 }
 type Live struct {
@@ -47,6 +48,8 @@ type Live struct {
 	Queue   int           `json:"queue"`
 	Players []*LivePlayer `json:"players"`
 	Loading bool          `json:"loading"`
+	Partial bool          `json:"partial"` // só o que o jogo informa: a API pública não liberou o resto
+	gid     int64         // código da partida na API pública
 	Unknown bool          `json:"unknown"` // não deu para saber qual time é o seu
 }
 
@@ -59,16 +62,29 @@ func (a *App) runLive(ctx context.Context, r *Riot, me Account) {
 			a.mu.Unlock()
 			return
 		}
+		a.liveAt = time.Now()
 		switch {
+		case errors.Is(err, errHidden):
+			a.keepLocal()
+			a.liveMsg = "A Riot está escondendo a sua partida dos apps. Isso acontece com o Modo Streamer ligado. Para ver os dados aqui, desligue no cliente do LoL, em Configurações, Geral, e entre na próxima partida."
 		case errors.Is(err, errNotFound):
-			a.live, a.liveMsg = nil, ""
+			a.keepLocal()
+			a.liveMsg = ""
 		case errors.Is(err, errKey):
-			a.live, a.liveMsg = nil, "Sua chave da Riot não tem acesso à partida atual."
+			a.keepLocal()
+			a.liveMsg = "Sua chave da Riot não tem acesso à partida atual."
 			wait = 5 * time.Minute
-		case err == nil && (a.live == nil || a.live.ID != g.ID):
+		case err != nil:
+			if a.live == nil { // com a partida já na tela, uma falha passageira não apaga nada
+				a.liveMsg = "Não consegui consultar a partida agora: " + err.Error() + ". Tento de novo sozinho."
+			}
+		case err == nil && (a.live == nil || a.live.gid != g.ID):
 			a.liveMsg = ""
 			if g.Map == 11 && goodQueues[g.Queue] && len(g.P) == 10 {
 				l := a.newLive(g, me)
+				if a.live != nil && a.live.gid == 0 {
+					l.ID = a.live.ID // é a mesma partida que o jogo já tinha informado
+				}
 				a.live = l
 				go a.fillLive(ctx, r, l)
 			} else {
@@ -76,14 +92,26 @@ func (a *App) runLive(ctx context.Context, r *Riot, me Account) {
 			}
 		}
 		a.mu.Unlock()
-		if !pause(ctx, wait) {
+		select {
+		case <-ctx.Done():
 			return
+		case <-a.liveNow: // botão "Conferir agora"
+		case <-time.After(wait):
 		}
 	}
 }
 
+// keepLocal mantém na tela o que o jogo informou quando a API pública não tem a partida.
+func (a *App) keepLocal() {
+	if a.local == nil {
+		a.live = nil
+	} else if a.live == nil {
+		a.live = a.localLive()
+	}
+}
+
 func (a *App) newLive(g ActiveGame, me Account) *Live {
-	l := &Live{ID: g.ID, Queue: g.Queue, Loading: true}
+	l := &Live{ID: g.ID, gid: g.ID, Queue: g.Queue, Loading: true}
 	mine := 0
 	for _, p := range g.P {
 		if p.Puuid != nil && *p.Puuid == me.Puuid {
@@ -104,7 +132,7 @@ func (a *App) newLive(g ActiveGame, me Account) *Live {
 	var idx [2][]int
 	smite := [2]int{-1, -1}
 	for _, p := range g.P {
-		q := &LivePlayer{Ally: p.Team == mine, Spells: spellKey(p.S1, p.S2), Recent: []Recent{}, champID: p.Champ}
+		q := &LivePlayer{Ally: p.Team == mine, Spells: spellKey(p.S1, p.S2), Recent: []Recent{}, champID: p.Champ, team: p.Team}
 		if c := a.st.ByID[p.Champ]; c != nil {
 			q.Champ = c.Key
 		}
@@ -133,6 +161,7 @@ func (a *App) newLive(g ActiveGame, me Account) *Live {
 			l.Players[idx[s][i]].Role = r
 		}
 	}
+	a.useLocal(l)
 	return l
 }
 
@@ -228,11 +257,29 @@ type Lane struct {
 	Conf   int     `json:"conf"`
 }
 
+// apiLiveNow adianta a próxima consulta, no máximo uma a cada 5 segundos.
+func (a *App) apiLiveNow(*http.Request) (any, int) {
+	a.mu.Lock()
+	ok := time.Since(a.liveAt) > 5*time.Second
+	a.mu.Unlock()
+	if ok {
+		select {
+		case a.liveNow <- true:
+		default:
+		}
+	}
+	return map[string]bool{"ok": true}, 200
+}
+
 func (a *App) apiLive(*http.Request) (any, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.live == nil || a.st == nil {
-		return map[string]any{"live": nil, "msg": a.liveMsg}, 200
+		at := int64(0)
+		if !a.liveAt.IsZero() {
+			at = a.liveAt.UnixMilli()
+		}
+		return map[string]any{"live": nil, "msg": a.liveMsg, "at": at}, 200
 	}
 	al, fo := map[string]*LivePlayer{}, map[string]*LivePlayer{}
 	foes := map[string]string{}
@@ -290,7 +337,7 @@ func (a *App) apiLive(*http.Request) (any, int) {
 		q.Recent = append([]Recent{}, p.Recent...)
 		cp.Players = append(cp.Players, &q)
 	}
-	return map[string]any{"live": cp, "lanes": lanes, "tips": tips, "msg": ""}, 200
+	return map[string]any{"live": cp, "lanes": lanes, "tips": tips, "msg": a.liveMsg}, 200
 }
 
 // assignRoles distribui os campeões pelas rotas pela frequência de cada um no elo.
@@ -405,6 +452,7 @@ func (a *App) apiRows(r *http.Request) (any, int) {
 	var q struct {
 		Allies, Foes      []string
 		AllyText, FoeText [][]string // linhas lidas ao lado de cada retrato
+		Sure, Whole       bool
 	}
 	if read(r, &q) != nil || len(q.Allies) != 5 || len(q.Foes) != 5 {
 		return msg{"pedido inválido"}, 400
@@ -433,10 +481,17 @@ func (a *App) apiRows(r *http.Request) (any, int) {
 		}
 		return ""
 	}
+	proof := 0 // retratos e textos que combinam com uma seleção de campeões
+	for _, k := range append(append([]string{}, q.Allies...), q.Foes...) {
+		if k != "" && !q.Whole {
+			proof++
+		}
+	}
 	fix := func(side []string, text [][]string) {
 		for i := range side {
 			if i < len(text) {
 				if c := champOf(text[i]); c != "" {
+					proof++
 					side[i] = c // o nome escrito vale mais: a imagem pode estar com skin
 				}
 			}
@@ -453,14 +508,20 @@ func (a *App) apiRows(r *http.Request) (any, int) {
 			for w, r := range roleWords {
 				if t == w || len(w) > 4 && near(t, w) {
 					known[i] = r
+					proof++
 				}
 			}
 			if n := plain(name); len(n) >= 3 && near(t, n) {
 				me = i
+				proof++
 			}
 		}
 	}
-	res := map[string]any{"me": me, "allyRows": q.Allies}
+	// na tela inteira as imagens enganam: se o texto foi lido e não combina, é outro lugar
+	if !q.Sure && (proof < 3 || q.Whole && proof < 5) || q.Whole && proof < 3 && len(q.AllyText) > 0 {
+		return msg{upperFirst(errPrint.Error()) + "."}, 422
+	}
+	res := map[string]any{"proof": proof, "sure": q.Sure, "me": me, "allyRows": q.Allies}
 	ar := assignRoles(a.st, a.ag, q.Allies, known)
 	fr := assignRoles(a.st, a.ag, q.Foes, make([]string, 5))
 	al, fo := map[string]string{}, map[string]string{}

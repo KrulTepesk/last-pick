@@ -52,7 +52,7 @@ func TestDownloadAndSwap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(t.TempDir(), "UltimoPick.exe")
+	exe := filepath.Join(t.TempDir(), "LastPick.exe")
 	os.WriteFile(exe, []byte("programa atual"), 0o755)
 	if err := swapExe(exe, b); err != nil {
 		t.Fatal(err)

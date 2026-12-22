@@ -15,7 +15,7 @@ import (
 )
 
 // Só fala com a API pública oficial (developer.riotgames.com) e com o Data Dragon.
-// Este programa não abre, lê nem conversa com o cliente ou com o jogo.
+// A leitura local da seleção e da partida fica em local.go.
 
 // testBase é preenchido apenas nos testes, na compilação (-ldflags -X).
 var testBase = ""
@@ -23,6 +23,8 @@ var testBase = ""
 var (
 	errKey      = errors.New("chave recusada pela Riot")
 	errNotFound = errors.New("não encontrado")
+	// a Riot devolve 404 com "filtered" quando esconde a partida de quem usa o modo streamer
+	errHidden = fmt.Errorf("%w: escondido pela Riot", errNotFound)
 )
 
 var regions = map[string]string{
@@ -185,6 +187,9 @@ func (r *Riot) get(ctx context.Context, regional, bg bool, path string, out any)
 		case res.StatusCode == 401 || res.StatusCode == 403:
 			return errKey
 		case res.StatusCode == 404:
+			if strings.Contains(strings.ToLower(string(body)), "filtered") {
+				return errHidden
+			}
 			return errNotFound
 		case res.StatusCode == 429:
 			s, _ := strconv.Atoi(res.Header.Get("Retry-After"))

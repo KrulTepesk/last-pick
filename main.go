@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // appVersion vem da publicação (-ldflags -X) ou, sem ela, do topo do changelog.json.
@@ -17,14 +18,32 @@ func init() {
 }
 
 func dataDir() string {
-	if d := os.Getenv("ULTIMOPICK_DIR"); d != "" {
+	if d := os.Getenv("LASTPICK_DIR"); d != "" {
 		return d
 	}
 	d, err := os.UserConfigDir()
 	if err != nil {
 		d = "."
 	}
-	return filepath.Join(d, "UltimoPick")
+	return moveOld(filepath.Join(d, "UltimoPick"), filepath.Join(d, "LastPick"))
+}
+
+// moveOld traz os dados de quando o app se chamava Último Pick. Se o Windows não
+// deixar mover agora, continua usando a pasta antiga e tenta na próxima vez.
+func moveOld(old, dir string) string {
+	if _, err := os.Stat(dir); err == nil {
+		return dir
+	}
+	if _, err := os.Stat(old); err != nil {
+		return dir
+	}
+	for range 10 {
+		if os.Rename(old, dir) == nil {
+			return dir
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return old
 }
 
 func main() {
@@ -32,17 +51,19 @@ func main() {
 	if alreadyOpen() { // antes de tudo: dois ao mesmo tempo gravariam por cima um do outro
 		return
 	}
-	a := newApp(dataDir())
+	dir := dataDir()
+	a := newApp(dir)
 	url, err := a.serve()
 	if err != nil {
-		alert("Não consegui abrir o Último Pick: " + err.Error())
+		alert("Não consegui abrir o Last Pick: " + err.Error())
 		os.Exit(1)
 	}
 	if testBase != "" || updateBase != "" {
-		os.WriteFile(filepath.Join(dataDir(), "url"), []byte(url), 0o600)
+		os.WriteFile(filepath.Join(dir, "url"), []byte(url), 0o600)
 	}
 	a.start()
+	noteVersion()
 	go a.upd.loop()
-	window(url, dataDir())
+	window(url, dir)
 	a.save()
 }

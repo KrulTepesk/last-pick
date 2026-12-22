@@ -2,6 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -115,5 +121,92 @@ func TestLiveHiddenSelf(t *testing.T) {
 	g.P[6].RiotID = "krul#br1"
 	if l = a.newLive(g, Account{Puuid: "eu", GameName: "Krul", TagLine: "BR1"}); l.Unknown || !l.Players[6].Me || !l.Players[6].Ally {
 		t.Fatal("não reconheceu o próprio jogador")
+	}
+}
+
+func TestPartidaEscondida(t *testing.T) {
+	body := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(404)
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	old := testBase
+	testBase = srv.URL
+	defer func() { testBase = old }()
+	r := newRiot("k", "br1")
+	body = `{"message":"Not Found","implementationDetails":"filtered"}`
+	if _, err := r.active(context.Background(), "x"); !errors.Is(err, errHidden) || !errors.Is(err, errNotFound) {
+		t.Fatal(err)
+	}
+	body = `{"message":"Data not found - spectator game info isn't found"}`
+	if _, err := r.active(context.Background(), "x"); errors.Is(err, errHidden) || !errors.Is(err, errNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestSelecaoDoCliente(t *testing.T) {
+	s := numbered()
+	a := &App{st: s, ag: newAgg(), cfg: defaultConfig()}
+	id := func(k string) int { return s.Champs[k].ID }
+	b, _ := json.Marshal(map[string]any{"localPlayerCellId": 2,
+		"myTeam": []any{
+			map[string]any{"cellId": 0, "championId": id("leesin"), "assignedPosition": "jungle", "gameName": "Fulano"},
+			map[string]any{"cellId": 1, "championId": 0, "championPickIntent": id("ahri"), "assignedPosition": "middle"},
+			map[string]any{"cellId": 2, "championId": id("gangplank"), "assignedPosition": "top"}},
+		"theirTeam": []any{map[string]any{"cellId": 5, "championId": id("aatrox"), "assignedPosition": ""}},
+		"actions": []any{[]any{map[string]any{"actorCellId": 0, "championId": id("zed"), "type": "ban", "completed": true}},
+			[]any{map[string]any{"actorCellId": 2, "championId": id("gangplank"), "type": "pick", "completed": false}}}})
+	var r selRaw
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	x := a.readSelect(r)
+	if x.Role != "T" || x.Mine != "gangplank" || x.Locked || x.Allies["J"] != "leesin" || x.Allies["M"] != "ahri" || x.Allies["T"] != "" || len(x.Foes) != 1 || len(x.Bans) != 1 || x.Bans[0] != "zed" {
+		t.Fatalf("%+v", x)
+	}
+	r.Acts[1][0].Done = true
+	if x = a.readSelect(r); !x.Locked || x.Allies["T"] != "gangplank" {
+		t.Fatalf("%+v", x)
+	}
+}
+
+func TestJogadoresDoJogo(t *testing.T) {
+	var raw []localRaw
+	ch := []string{"Gangplank", "LeeSin", "Ahri", "Jinx", "Lulu", "Aatrox", "Viego", "Zed", "Kaisa", "Nautilus"}
+	pos := []string{"TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"}
+	for i, c := range ch {
+		p := localRaw{Champ: "game_character_displayname_" + c, Team: []string{"ORDER", "CHAOS"}[i/5], Pos: pos[i%5], RiotID: "Outro#" + c}
+		p.Spells.One.Raw = "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+		raw = append(raw, p)
+	}
+	all := func(string) bool { return true }
+	raw[0].RiotID = "Krul#BR1"
+	ps := localPlayers(raw, []string{"krul#br1"}, "", all)
+	if len(ps) != 10 || !ps[0].me || ps[1].role != "J" || ps[0].s1 != 4 || ps[5].team != "CHAOS" {
+		t.Fatalf("%+v", ps)
+	}
+	raw[0].RiotID = "Gangplank" // modo streamer: só o campeão travado diz quem é você
+	if ps = localPlayers(raw, []string{"krul#br1"}, "gangplank", all); !ps[0].me {
+		t.Fatal("não achou o próprio jogador")
+	}
+}
+
+func TestDadosDoNomeAntigo(t *testing.T) {
+	d := t.TempDir()
+	old, dir := filepath.Join(d, "UltimoPick"), filepath.Join(d, "LastPick")
+	if moveOld(old, dir) != dir {
+		t.Fatal("sem dados antigos deve usar a pasta nova")
+	}
+	os.MkdirAll(old, 0o755)
+	os.WriteFile(filepath.Join(old, "config.json"), []byte("{}"), 0o600)
+	if moveOld(old, dir) != dir {
+		t.Fatal("não moveu")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Fatal("a pasta antiga ficou")
 	}
 }

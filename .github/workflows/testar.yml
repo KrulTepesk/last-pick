@@ -45,7 +45,7 @@ jobs:
           }
           go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --file-version $env:VERSAO --product-version $env:VERSAO
           if ($LASTEXITCODE) { exit 1 }
-          go build -trimpath -ldflags "-H windowsgui -X main.appVersion=$env:VERSAO" -o UltimoPick.exe .
+          go build -trimpath -ldflags "-H windowsgui -X main.appVersion=$env:VERSAO" -o LastPick.exe .
           if ($LASTEXITCODE) { exit 1 }
       - name: A janela abre e carrega os dados reais do LoL?
         run: ./.github/janela.ps1
@@ -60,4 +60,35 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: programa
-          path: UltimoPick.exe
+          path: LastPick.exe
+
+  instalador:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSAO: ${{ inputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: programa}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q nsis
+      - run: |
+          VERSAO=${VERSAO:-$(python3 -c "import json;print(json.load(open('changelog.json'))[0]['versao'])")}
+          makensis -V2 -WX "-DVERSAO=$VERSAO" instalador/instalador.nsi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: LastPick-Instalador.exe
+
+  instalar:
+    needs: instalador
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: instalador}
+      - name: Instala, abre, instala por cima e remove?
+        shell: pwsh
+        run: ./.github/instalar.ps1

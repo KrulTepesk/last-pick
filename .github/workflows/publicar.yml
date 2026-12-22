@@ -1,4 +1,4 @@
-# Publica uma versão nova do Último Pick.
+# Publica uma versão nova do Last Pick.
 #
 # 1. Escreva a versão nova no topo do changelog.json (é o texto que aparece no app).
 # 2. Aba Actions > "Publicar versão" > Run workflow > digite a versão (ex.: 0.4.1),
@@ -68,6 +68,8 @@ jobs:
         with: {ref: main}
       - uses: actions/download-artifact@v4
         with: {name: programa, path: out}
+      - uses: actions/download-artifact@v4
+        with: {name: instalador, path: out}
       - name: Notas e aviso de versão
         run: |
           python3 - <<'PY'
@@ -75,16 +77,17 @@ jobs:
           v = os.environ["V"]
           e = next(x for x in json.load(open("changelog.json", encoding="utf-8")) if x["versao"] == v)
           tipo = {"novo": "Novo", "melhoria": "Melhoria", "correcao": "Correção", "aviso": "Atenção"}
-          sha = hashlib.sha256(open("out/UltimoPick.exe", "rb").read()).hexdigest()
+          sha = hashlib.sha256(open("out/LastPick.exe", "rb").read()).hexdigest()
           linhas = [f"## {e['titulo']}", ""] + [f"- **{tipo.get(i['tipo'], i['tipo'])}:** {i['texto']}" for i in e["itens"]]
-          linhas += ["", "Baixe o **UltimoPick.exe** e abra. Quem já usa a 0.4.0 ou mais nova atualiza pelo próprio app.", "", f"SHA-256: `{sha}`"]
+          linhas += ["", "Baixe o **LastPick-Instalador.exe** para instalar, ou o **LastPick.exe** para usar sem instalar. Quem já usa a 0.4.0 ou mais nova atualiza pelo próprio app.", "", f"SHA-256 do LastPick.exe: `{sha}`"]
           open("notas.md", "w", encoding="utf-8").write("\n".join(linhas) + "\n")
-          url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/UltimoPick.exe"
+          # endereço antigo de propósito: a 0.4.0 só aceita ele, e o GitHub encaminha para o novo
+          url = f"https://github.com/KrulTepesk/ultimo-pick/releases/download/v{v}/LastPick.exe"
           json.dump({"versao": v, "titulo": e["titulo"], "itens": e["itens"], "windows": {"url": url, "sha256": sha}},
                     open("versao.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
           PY
       - name: Release
-        run: gh release create "v$V" out/UltimoPick.exe --target "$GITHUB_SHA" --title "Último Pick $V" --notes-file notas.md --latest
+        run: gh release create "v$V" out/LastPick-Instalador.exe out/LastPick.exe --target "$GITHUB_SHA" --title "Last Pick $V" --notes-file notas.md --latest
       - name: Avisar os apps
         run: |
           git config user.name "github-actions[bot]"
