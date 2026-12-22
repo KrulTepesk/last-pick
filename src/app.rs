@@ -81,7 +81,7 @@ pub struct State {
     pub key_bad: bool,
     pub sync: (usize, usize), // lidas, total
     dirty: bool,
-    pub vis: Option<Arc<Vision>>,
+    pub can_read: bool, // a leitura de print está pronta para usar
     pub live: Option<Live>,
     pub live_msg: String,
     pub live_at: i64, // última resposta sobre a partida atual
@@ -108,7 +108,8 @@ pub struct State {
 
 pub struct App {
     s: Mutex<State>,
-    saving: Mutex<()>,
+    saving: Mutex<i64>,                    // quando gravou a estatística pela última vez
+    vis: Mutex<Option<(Arc<Vision>, i64)>>, // só ocupa memória perto de quando é usado
     pub dir: PathBuf,
     pub upd: Updater,
     pub hold: AtomicI64, // até quando a coleta de fundo espera
@@ -170,7 +171,8 @@ impl App {
         let key = os::unprotect(&cfg.key_enc).unwrap_or_default();
         let a = App {
             s: Mutex::new(State { cfg, key, ..Default::default() }),
-            saving: Mutex::default(),
+            saving: Mutex::new(now_ms()),
+            vis: Mutex::default(),
             dir: dir.into(),
             upd: Updater::new(update_base),
             hold: AtomicI64::new(0),
@@ -208,8 +210,18 @@ impl App {
         std::thread::spawn(move || local::run_game(&a));
         std::thread::spawn(move || local::run_select(&b));
         std::thread::spawn(move || loop {
+            os::quiet_thread();
             std::thread::sleep(secs(45));
-            c.save();
+            // gravar é barato, mas o arquivo é inteiro a cada vez: poupa o SSD
+            let last = *lock(&c.saving);
+            if now_ms() - last > 5 * 60_000 {
+                c.save();
+            }
+            let mut v = lock(&c.vis);
+            if v.as_ref().is_some_and(|(_, at)| now_ms() - at > 5 * 60_000) {
+                *v = None;
+            }
+            drop(v);
             if c.lock().local.is_none() {
                 c.refit(); // o ajuste usa o processador: não disputa com o jogo
             }
@@ -254,7 +266,8 @@ impl App {
     }
 
     pub fn save(&self) {
-        let _one = lock(&self.saving);
+        let mut at = lock(&self.saving);
+        *at = now_ms();
         let (f, b) = {
             let mut s = self.lock();
             if !s.dirty {
@@ -268,6 +281,27 @@ impl App {
         if save_packed(&f, &b).is_err() {
             self.lock().dirty = true;
         }
+    }
+
+    pub fn vision_file(&self) -> PathBuf {
+        self.dir.join("arte").join("leitura.bin")
+    }
+    /// vision carrega a leitura de print na primeira vez que alguém cola um.
+    pub fn vision(&self) -> Option<Arc<Vision>> {
+        let (ok, tag) = {
+            let s = self.lock();
+            (s.can_read, s.st.as_ref()?.version.clone())
+        };
+        let mut v = lock(&self.vis);
+        if v.is_none() && ok {
+            *v = std::fs::read(self.vision_file()).ok().and_then(|b| Vision::load(&b, &tag)).map(|x| (Arc::new(x), 0));
+            if v.is_none() {
+                let _ = std::fs::remove_file(self.vision_file()); // estragado: refaz ao reabrir
+            }
+        }
+        let (x, at) = v.as_mut()?;
+        *at = now_ms();
+        Some(x.clone())
     }
 
     pub fn save_config(&self, s: &State) -> std::io::Result<()> {
@@ -527,6 +561,7 @@ impl App {
 
     /// run_elo junta estatística anônima de partidas ranqueadas do elo, sem pressa.
     fn run_elo(self: &Arc<App>, ctx: &Ctx, r: &Riot) {
+        os::quiet_thread();
         let (tiers, st) = {
             let s = self.lock();
             (s.cfg.tiers.clone(), s.st.clone())

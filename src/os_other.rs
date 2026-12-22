@@ -26,6 +26,7 @@ pub fn already_open() -> bool {
     false
 }
 pub fn flash_window() {}
+pub fn quiet_thread() {}
 pub fn wait_pid(_: u32) {}
 pub fn title_bar(_: &str) {}
 pub fn note_version() {}

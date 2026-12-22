@@ -31,6 +31,18 @@ function Abre($exe) {
   for ($i = 0; $i -lt 90; $i++) { $s = Invoke-RestMethod "$B/api/state" -Headers $H; if ($s.ready) { return $s }; Start-Sleep 1 }
   throw 'nao ficou pronto'
 }
+function Mede($nome, $exe) { # as duas versoes, na mesma maquina, com os mesmos dados
+  $t = Get-Date; $null = Abre $exe
+  $abre = ((Get-Date) - $t).TotalSeconds
+  for ($i = 0; $i -lt 60 -and -not (Invoke-RestMethod "$B/api/state" -Headers $H).canRead; $i++) { Start-Sleep 1 }
+  Start-Sleep 12; $p.Refresh()
+  $nav = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like "*$env:LASTPICK_DIR*" }
+  $soma = 0; $nav | ForEach-Object { $soma += $_.PrivatePageCount }
+  $cpu = $p.TotalProcessorTime.TotalSeconds; $propria = $p.PrivateMemorySize64
+  $h = [M]::FindWindow('webview', 'Last Pick'); [M]::PostMessage($h, 0x10, 0, 0) | Out-Null; Start-Sleep 8; $p.Refresh()
+  Write-Host ("tempo {0}: pronto em {1:N1} s, {2:N2} s de processador ao abrir, memoria propria {3:N0} MB, navegador {4:N0} MB, na bandeja {5:N0} MB" -f $nome, $abre, $cpu, ($propria / 1MB), ($soma / 1MB), ($p.PrivateMemorySize64 / 1MB))
+  Fecha
+}
 function Fecha {
   for ($i = 0; $i -lt 20; $i++) { $h = [M]::FindWindow('LastPickBandeja', 'Last Pick'); if ($h -ne [IntPtr]::Zero) { break }; Start-Sleep 1 }
   [M]::PostMessage($h, 0x10, 0, 0) | Out-Null
@@ -49,4 +61,7 @@ if ($a.app -ne '0.6.0' -or $b.app -ne $env:VERSAO) { throw 'versoes trocadas' }
 foreach ($k in 'hasKey', 'keyEnd', 'eloGames', 'collect') { if ("$($a.$k)" -ne "$($b.$k)") { throw "Mudou: $k" } }
 if (-not $b.hasKey -or $b.keyEnd -ne 'bcde' -or $b.eloGames -lt 1 -or $b.ui.tema -ne 'noite' -or $b.styles.S -ne 'p') { throw 'Perdeu dados' }
 if (-not (Test-Path "$env:LASTPICK_DIR/elo-br1_EMERALD_DIAMOND.json.gz")) { throw 'Nao gravou a estatistica no formato novo' }
+Mede '0.6.0' "$go/velho.exe"
+Mede 'nova ' "$env:RUNNER_TEMP/teste/release/LastPick.exe"
+Mede 'nova ' "$env:RUNNER_TEMP/teste/release/LastPick.exe"
 Write-Host 'ok: a versao nova abre a chave, os ajustes e a estatistica da 0.6.0'

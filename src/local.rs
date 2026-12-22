@@ -168,13 +168,15 @@ pub fn run_game(a: &Arc<App>) {
         #[serde(rename = "mapNumber", deserialize_with = "int")]
         map: i64,
     }
+    let mut wait = 4;
     loop {
-        std::thread::sleep(secs(4));
+        std::thread::sleep(secs(wait));
         let (off, have, st, id, mine) = {
             let s = a.lock();
             let picked = s.sel.as_ref().filter(|x| x.locked && !x.mine.is_empty()).map(|x| x.mine.clone());
             (s.cfg.no_live, s.local.is_some(), s.st.clone(), s.cfg.riot_id.clone(), picked.unwrap_or_else(|| s.last_pick.clone()))
         };
+        wait = if have { 8 } else { 4 }; // com o jogo aberto, só confere se ele continua
         let Some(st) = st else { continue };
         let name = if off { Err(Fail::NotFound) } else { game_get::<String>("activeplayername") };
         // lê a lista uma vez só; depois confere apenas se a partida continua

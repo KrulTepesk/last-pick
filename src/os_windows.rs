@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use webview2_com::{CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler};
-use windows::core::{w, HSTRING, PCWSTR};
+use webview2_com::{CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, TrySuspendCompletedHandler};
+use windows::core::{w, Interface, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
 use windows::Win32::Security::Cryptography::*;
@@ -120,6 +120,11 @@ pub fn open_url(u: &str) -> io::Result<()> {
     std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", u]).spawn().map(|_| ())
 }
 
+/// quiet_thread faz a tarefa ceder a vez: o jogo sempre passa na frente.
+pub fn quiet_thread() {
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) };
+}
+
 /* ---------- janela ---------- */
 
 fn my_window() -> Option<HWND> {
@@ -168,13 +173,24 @@ fn fit_view(h: HWND) {
     }
 }
 
+/// suspend congela a página minimizada: sem desenho, sem consultas, com menos memória.
+fn suspend(c: &ICoreWebView2Controller) {
+    let done = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
+    if let Ok(v) = unsafe { c.CoreWebView2() }.and_then(|v| v.cast::<ICoreWebView2_3>()) {
+        let _ = unsafe { v.TrySuspend(&done) };
+    }
+}
+
 extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match m {
             WM_SIZE => {
-                // minimizada, a página para de desenhar e de gastar processador
                 if let Some(c) = view() {
-                    let _ = c.SetIsVisible(wp.0 != SIZE_MINIMIZED as usize);
+                    let away = wp.0 == SIZE_MINIMIZED as usize;
+                    let _ = c.SetIsVisible(!away); // mostrar também acorda a página
+                    if away {
+                        suspend(&c);
+                    }
                 }
                 fit_view(h);
             }
@@ -227,8 +243,14 @@ fn icon(size: Option<(i32, i32)>) -> HICON {
 fn embed(h: HWND, data: &Path, url: &str) -> webview2_com::Result<()> {
     let (tx, rx) = std::sync::mpsc::channel();
     let dir = HSTRING::from(data.as_os_str());
+    // a página é só deste computador: dispensa os serviços de um navegador comum
+    let o = CoreWebView2EnvironmentOptions::default();
+    unsafe {
+        o.set_additional_browser_arguments("--disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --disable-extensions --no-pings --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter".into());
+    }
+    let opts: ICoreWebView2EnvironmentOptions = o.into();
     CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
-        Box::new(move |done| unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &dir, None, &done).map_err(webview2_com::Error::WindowsError) }),
+        Box::new(move |done| unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &dir, &opts, &done).map_err(webview2_com::Error::WindowsError) }),
         Box::new(move |code, env| {
             code?;
             let _ = tx.send(env);
@@ -296,7 +318,22 @@ fn open_window(url: &str, dir: &Path, tray: bool) {
         let _ = ShowWindow(h, SW_SHOW);
         let _ = SetForegroundWindow(h);
         let _ = SetFocus(Some(h));
-        if embed(h, &dir.join("janela"), url).is_err() {
+        // logo depois de uma atualização, o navegador da versão anterior ainda pode estar
+        // fechando, e o WebView2 recusa abrir a mesma pasta com outras opções
+        let mut ok = false;
+        for i in 0..12 {
+            match embed(h, &dir.join("janela"), url) {
+                Ok(()) => ok = true,
+                Err(webview2_com::Error::WindowsError(e)) if e.code() == ERROR_FILE_NOT_FOUND.to_hresult() => {} // não está instalado
+                Err(_) if i < 11 => {
+                    pump(Duration::from_millis(400));
+                    continue;
+                }
+                Err(_) => {}
+            }
+            break;
+        }
+        if !ok {
             VIEW.with(|v| v.borrow_mut().take());
             let _ = DestroyWindow(h);
             pump(Duration::from_millis(50));

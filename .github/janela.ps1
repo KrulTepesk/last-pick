@@ -8,6 +8,7 @@ using System; using System.Runtime.InteropServices;
 public class W {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how);
 }
 "@
 function Janela { [W]::FindWindow('webview', 'Last Pick') -ne [IntPtr]::Zero }
@@ -20,6 +21,13 @@ $p = Start-Process ./LastPick.exe -PassThru
 Espera 'a janela abre e carrega' { Pronta } 200
 Get-Content $aviso -Raw
 Write-Host "memoria com a janela aberta: $(Memoria) MB, $(Navegadores) processos do navegador"
+# minimizada, a pagina para de consultar o app; ao voltar, continua de onde estava
+$h = [W]::FindWindow('webview', 'Last Pick')
+[W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 4; Remove-Item $aviso -ErrorAction SilentlyContinue; Start-Sleep 8
+if (Test-Path $aviso) { throw 'Minimizada, a janela devia ficar parada' }
+Write-Host "memoria minimizada: $(Memoria) MB"
+[W]::ShowWindow($h, 9) | Out-Null
+Espera 'minimizar para a pagina e restaurar traz de volta' { Pronta } 20
 foreach ($vez in 1..3) {
   [W]::PostMessage([W]::FindWindow('webview', 'Last Pick'), 0x10, 0, 0) | Out-Null
   Espera "[$vez] fechar a janela" { -not (Janela) }

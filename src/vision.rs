@@ -188,9 +188,10 @@ impl Vision {
     /// new prepara as referências: art são as artes centralizadas (retratos) e icons os
     /// ícones quadrados (banimentos).
     pub fn new(art: &BTreeMap<String, Vec<u8>>, icons: &BTreeMap<String, Vec<u8>>) -> Self {
-        let (fine, square, coarse) = (Cells::new(12, true), Cells::new(12, false), Cells::new(6, true));
+        let (fine, square, coarse) = Self::cells();
         let keys: Vec<&String> = art.keys().collect();
         let t = par(keys.len(), (cpus() / 2).max(1), |i| {
+            crate::os::quiet_thread();
             let k = keys[i];
             let mut t = Tmpl { champ: k.clone(), fine: vec![], square: vec![], coarse: vec![] };
             if let Some(im) = decode(&art[k]) {
@@ -222,6 +223,56 @@ impl Vision {
             t
         });
         Vision { t, fine, square, coarse }
+    }
+
+    /// save guarda as referências prontas. Prepará-las custa mais de um segundo de
+    /// processador; lê-las do disco, alguns milissegundos.
+    pub fn save(&self, tag: &str) -> Vec<u8> {
+        let mut o = Vec::with_capacity(8 << 20);
+        let text = |o: &mut Vec<u8>, s: &str| {
+            o.push(s.len() as u8);
+            o.extend_from_slice(s.as_bytes());
+        };
+        text(&mut o, tag);
+        o.extend((self.t.len() as u32).to_le_bytes());
+        for t in &self.t {
+            text(&mut o, &t.champ);
+            for v in [&t.fine, &t.square, &t.coarse] {
+                o.push(v.len() as u8);
+                o.extend(v.iter().flatten().flat_map(|f| f.to_le_bytes()));
+            }
+        }
+        o
+    }
+    /// load devolve None quando o arquivo é de outro patch ou está estragado.
+    pub fn load(mut b: &[u8], tag: &str) -> Option<Self> {
+        fn take<'a>(b: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+            let (a, r) = b.split_at_checked(n)?;
+            *b = r;
+            Some(a)
+        }
+        fn text(b: &mut &[u8]) -> Option<String> {
+            let n = take(b, 1)?[0] as usize;
+            String::from_utf8(take(b, n)?.to_vec()).ok()
+        }
+        if text(&mut b)? != tag {
+            return None;
+        }
+        let (fine, square, coarse) = Self::cells();
+        let n = u32::from_le_bytes(take(&mut b, 4)?.try_into().ok()?) as usize;
+        let mut t = Vec::with_capacity(n.min(1000));
+        for _ in 0..n {
+            let champ = text(&mut b)?;
+            let mut read = |c: &Cells| -> Option<Vec<Vec<f32>>> {
+                let k = take(&mut b, 1)?[0];
+                (0..k).map(|_| Some(take(&mut b, 12 * c.v.len())?.chunks_exact(4).map(|x| f32::from_le_bytes([x[0], x[1], x[2], x[3]])).collect())).collect()
+            };
+            t.push(Tmpl { champ, fine: read(&fine)?, square: read(&square)?, coarse: read(&coarse)? });
+        }
+        b.is_empty().then_some(Vision { t, fine, square, coarse })
+    }
+    fn cells() -> (Cells, Cells, Cells) {
+        (Cells::new(12, true), Cells::new(12, false), Cells::new(6, true))
     }
 
     /// slot procura o melhor campeão em volta de um ponto esperado.
@@ -557,6 +608,9 @@ mod tests {
         let t = std::time::Instant::now();
         let v = Vision::new(&art, &ic);
         println!("preparo {:?}, {} campeões", t.elapsed(), v.t.len());
+        let b = v.save("16.1");
+        assert!(Vision::load(&b, "16.2").is_none() && Vision::load(&b[..b.len() - 1], "16.1").is_none());
+        let v = Vision::load(&b, "16.1").expect("não leu o que gravou");
         #[derive(serde::Deserialize)]
         struct Want {
             allies: Vec<String>,

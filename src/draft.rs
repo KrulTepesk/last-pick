@@ -237,7 +237,8 @@ pub fn suggest(st: &Static, ag: &Agg, rs: &[&Report], sty: &ByRole, md: &Model, 
         s.reasons.sort_by(|a, b| b.pts.abs().total_cmp(&a.pts.abs()));
         picks.push(s);
     }
-    picks.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.champ.cmp(&b.champ)));
+    let level = |s: &Suggestion| (s.score * 1e6).round(); // empate é empate, mesmo com sobra de arredondamento
+    picks.sort_by(|a, b| level(b).total_cmp(&level(a)).then_with(|| a.champ.cmp(&b.champ)));
     picks.truncate(12);
 
     // banimentos: fortes no elo, ruins para o seu campeão ou para você

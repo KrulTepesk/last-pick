@@ -20,9 +20,11 @@ const pc = (w, n) => n ? Math.round(100 * w / n) + '%' : '';
 const mmss = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 const pl = (n, a, b) => int(n) + ' ' + (n === 1 ? a : b);
 
+const RAW = {}; // o texto da última resposta: igual quer dizer que não há o que redesenhar
 async function api(path, body) {
   const r = await fetch('/api/' + path, {method: body ? 'POST' : 'GET', headers: {'X-App': TOK, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
-  const j = await r.json();
+  const t = await r.text(), j = JSON.parse(t);
+  RAW[path] = t;
   if (!r.ok) throw new Error(j.error || 'Falhou');
   return j;
 }
@@ -299,8 +301,10 @@ function livePlayer(p, right, partial) {
   return `<div class="lp ${right ? 'r' : ''} ${p.me ? 'me' : ''}" ><i class="ph" style="${bgArt(p.champ)}"></i><div class="nm"><b>${esc(nm(p.champ))}</b><small title="${esc(p.name)}">${p.hidden ? partial ? RN[p.role] : 'Oculto' : p.me ? 'Você' : esc(p.name.split('#')[0])}</small></div>${info}
     <div class="rec" title="${p.recent.length ? `${rw} vitórias nas últimas ${p.recent.length} ranqueadas` : ''}">${p.recent.map(x => `<span class="${x.win ? 'w' : ''}">${pic(x.champ, 's')}${x.k}/${x.d}/${x.a}</span>`).join('')}</div></div>`;
 }
-async function drawLive() {
+let liveSeen = '';
+async function drawLive(calm) { // calm: chamado sozinho a cada poucos segundos
   let j; try { j = await api('live'); } catch { return; }
+  const seen = RAW.live + RAW.state; if (calm === 'calm' && seen === liveSeen) return; liveSeen = seen;
   if (tab !== 'live') return;
   const el = $('#live');
   if (!j.live) {
@@ -678,12 +682,11 @@ function applySelect() { // o que o cliente mostra entra no draft sozinho
 }
 let lastG = -1, lastE = -1, lastL = 0, lastDraw = 0;
 async function poll() {
-  const was = S.riotId; S = await api('state');
+  const was = S.riotId, old = RAW.state; S = await api('state');
   if (D && tab === 'cfg' && was !== undefined && was !== S.riotId && document.activeElement?.tagName !== 'INPUT') drawCfg();
   if (!D && S.ready) { D = await api('static'); C = Object.fromEntries(D.champs.map(c => [c.key, c])); if (RN[S.ui?.role]) F.role = S.ui.role; sel = ['foes', F.role]; theme(S.ui?.theme); if (S.styles?.T?.startsWith('champ:')) B = {champ: S.styles.T.slice(6), role: 'T'}; if (S.riotId || S.hasKey) go('draft'); else go('cfg'); lastG = S.games; lastE = S.eloGames; afterUpdate().catch(() => {}); }
   if (!D && !S.staticError) { $('#draft').hidden = false; render($('#draft'), '<div class="load"><b>Last Pick</b><i></i><span>Baixando os dados do patch atual</span></div>'); }
-  drawTop(); drawUpdate(); applySelect();
-  $('#on').hidden = !S.liveId;
+  if (RAW.state !== old || !D) { drawTop(); drawUpdate(); applySelect(); $('#on').hidden = !S.liveId; }
   const want = S.nav || (S.fresh && !S.liveId && !S.sel ? 'resumo:' + S.fresh : '');
   if (D && want && !$('#dlg').open && !$('#news').open) { // clique em um aviso, ou partida que acabou de ser lida
     await api('seen', {}); S.nav = S.fresh = '';
@@ -692,9 +695,17 @@ async function poll() {
   if (D && S.liveId !== lastL) { lastL = S.liveId; if (S.liveId) { go('live'); toast('Sua partida começou'); } else if (tab === 'live') drawLive(); }
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && document.activeElement.value;
   if (D && !typing) {
-    if (tab === 'live' && document.activeElement?.tagName !== 'TEXTAREA') drawLive();
+    if (tab === 'live' && document.activeElement?.tagName !== 'TEXTAREA') drawLive('calm');
     if (tab === 'games' && S.games !== lastG && !$('#dlg').open && (S.syncDone >= S.syncTotal || Date.now() - lastDraw > 12000)) { lastDraw = Date.now(); lastG = S.games; drawGames(); }
     if (tab === 'draft' && (S.games !== lastG || S.eloGames - lastE >= 25)) { lastG = S.games; lastE = S.eloGames; refreshDraft(); }
   }
 }
-(async function loop() { try { await poll(); } catch {} setTimeout(loop, !D ? 400 : S.sel ? 900 : S.syncDone < S.syncTotal || S.liveId ? 2000 : 3000); })();
+let nextPoll, polling;
+async function loop() { // com a janela escondida não consulta nada; ao voltar, confere na hora
+  clearTimeout(nextPoll); if (polling) return; polling = true;
+  try { await poll(); } catch {}
+  polling = false;
+  if (!document.hidden) nextPoll = setTimeout(loop, !D ? 400 : S.sel ? 900 : S.syncDone < S.syncTotal || S.liveId ? 2000 : 3000);
+}
+document.addEventListener('visibilitychange', () => document.hidden ? clearTimeout(nextPoll) : loop());
+loop();

@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -262,7 +263,7 @@ fn route(a: &Arc<App>, q: &Req) -> Out {
             Err(e) => bad(404, e),
         },
         ("POST", "/api/print") => {
-            let Some(v) = a.lock().vis.clone() else { return bad(503, "Ainda estou baixando a arte dos campeões. Tente de novo em um minuto.") };
+            let Some(v) = a.vision() else { return bad(503, "Ainda estou baixando a arte dos campeões. Tente de novo em um minuto.") };
             a.hold.store(now_s() + 360, Ordering::Relaxed); // guarda consultas para quando a partida abrir
             v.analyze(&q.body).map_or_else(|e| bad(422, &e), |r| ok(&r))
         }
@@ -335,14 +336,14 @@ fn state(a: &Arc<App>, q: &Req) -> Out {
     let s = a.lock();
     // usado só na publicação, para provar que a janela abriu e carregou
     if let Some(f) = std::env::var_os("LASTPICK_AUTOTESTE") {
-        let v = json!({"janela": q.agent, "app": version(), "pronto": s.st.is_some() && s.vis.is_some(), "erro": s.st_err});
+        let v = json!({"janela": q.agent, "app": version(), "pronto": s.st.is_some() && s.can_read, "erro": s.st_err});
         let _ = std::fs::write(f, v.to_string());
     }
     let lg: Vec<Value> = s.leagues.iter().map(|l| json!({"queue": l.queue, "tier": l.tier, "rank": l.rank, "lp": l.lp, "wins": l.wins, "losses": l.losses})).collect();
     let c = &s.cfg;
     let id = if s.me.game_name.is_empty() { c.riot_id.clone() } else { format!("{}#{}", s.me.game_name, s.me.tag_line) };
     ok(&json!({
-        "liveId": s.live.as_ref().map_or(0, |l| l.id), "canRead": s.vis.is_some(), "ready": s.st.is_some(), "staticError": s.st_err,
+        "liveId": s.live.as_ref().map_or(0, |l| l.id), "canRead": s.can_read, "ready": s.st.is_some(), "staticError": s.st_err,
         "version": s.st.as_ref().map_or("", |x| &x.version), "hasKey": !s.key.is_empty(), "keyEnd": tail(&s.key), "keyBad": s.key_bad, "error": s.err,
         "riotId": id, "platform": c.platform, "tiers": c.tiers, "collect": c.collect, "styles": c.styles, "notes": c.notes, "ui": c.ui, "update": upd, "model": s.model,
         "leagues": lg, "games": s.reports.len(), "syncDone": s.sync.0, "syncTotal": s.sync.1, "eloGames": s.ag.games(), "app": version(),
@@ -472,8 +473,17 @@ fn img_url(ver: &str, kind: &str, p: &str) -> Option<String> {
     })
 }
 
+/// image_file é onde o ícone fica guardado e de onde ele vem.
+fn image_file(a: &App, ver: &str, kind: &str, p: &str) -> Option<(PathBuf, String)> {
+    let clean = p.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b)) && [".png", ".svg", ".jpg"].iter().any(|e| p.ends_with(e)) && !p.contains("..");
+    let u = img_url(ver, kind, p).filter(|_| clean)?;
+    // a arte quase nunca muda: não baixa de novo a cada patch
+    let d = if kind == "art" { a.dir.join("arte") } else { a.dir.join("img").join(ver).join(kind) };
+    Some((d.join(safe_name(p)), u))
+}
+
 fn load_image(a: &App, ver: &str, kind: &str, p: &str) -> Option<Vec<u8>> {
-    let cached = |f: &std::path::Path| std::fs::read(f).ok().filter(|b| !b.is_empty());
+    let cached = |f: &Path| std::fs::read(f).ok().filter(|b| !b.is_empty());
     if kind == "thumb" {
         // a arte reduzida: a tela usa muitas ao mesmo tempo
         let f = a.dir.join("arte").join(format!("p-{}", safe_name(p)));
@@ -484,10 +494,7 @@ fn load_image(a: &App, ver: &str, kind: &str, p: &str) -> Option<Vec<u8>> {
             Some(s)
         });
     }
-    let clean = p.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b)) && [".png", ".svg", ".jpg"].iter().any(|e| p.ends_with(e)) && !p.contains("..");
-    let u = img_url(ver, kind, p).filter(|_| clean)?;
-    // a arte quase nunca muda: não baixa de novo a cada patch
-    let f = if kind == "art" { a.dir.join("arte") } else { a.dir.join("img").join(ver).join(kind) }.join(safe_name(p));
+    let (f, u) = image_file(a, ver, kind, p)?;
     cached(&f).or_else(|| {
         let b = fetch(&u).ok()?;
         let _ = write_atomic(&f, &b);
@@ -507,6 +514,12 @@ fn image(a: &App, p: &str) -> Out {
 /// preload baixa os ícones do patch uma vez, para aparecerem na hora e sem internet, e
 /// prepara o reconhecimento de print.
 pub fn preload(a: &Arc<App>, st: &Static) {
+    os::quiet_thread();
+    let mark = a.dir.join("img").join(&st.version).join("completo");
+    if mark.exists() && a.vision_file().exists() {
+        a.lock().can_read = true;
+        return;
+    }
     let mut jobs: Vec<(&str, String)> = Vec::new();
     jobs.extend(["top", "jungle", "middle", "bottom", "utility"].map(|r| ("pos", format!("{r}-light.svg"))));
     jobs.extend(["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"].map(|t| ("tier", format!("{t}.svg"))));
@@ -519,13 +532,19 @@ pub fn preload(a: &Arc<App>, st: &Static) {
     jobs.extend(["Boost", "Exhaust", "Flash", "Haste", "Heal", "Smite", "Teleport", "Dot", "Barrier"].map(|n| ("spell", format!("Summoner{n}.png"))));
     jobs.extend(st.items.keys().filter(|id| **id < 10000 && st.keep_item(**id)).map(|id| ("item", format!("{id}.png"))));
     jobs.extend(st.list().iter().map(|c| ("art", format!("{}_0.jpg", c.alias))));
-    par(jobs.len(), 6, |i| {
-        for t in 1..=3 {
-            if load_image(a, &st.version, jobs[i].0, &jobs[i].1).is_some() {
-                break;
-            }
-            std::thread::sleep(secs(t));
+    let missing = par(jobs.len(), 6, |i| {
+        os::quiet_thread();
+        let (kind, p) = (jobs[i].0, jobs[i].1.as_str());
+        if image_file(a, &st.version, kind, p).is_some_and(|(f, _)| std::fs::metadata(f).is_ok_and(|m| m.len() > 0)) {
+            return false;
         }
+        (1..=3).all(|t| {
+            let fail = load_image(a, &st.version, kind, p).is_none();
+            if fail {
+                std::thread::sleep(secs(t));
+            }
+            fail
+        })
     });
     let (mut art, mut ic) = (BTreeMap::new(), BTreeMap::new());
     for (k, c) in &st.champs {
@@ -537,8 +556,12 @@ pub fn preload(a: &Arc<App>, st: &Static) {
         }
     }
     if !art.is_empty() {
-        let v = Arc::new(Vision::new(&art, &ic));
-        a.lock().vis = Some(v);
+        let b = Vision::new(&art, &ic).save(&st.version);
+        let ok = write_atomic(&a.vision_file(), &b).is_ok();
+        a.lock().can_read = ok;
+        if ok && !missing.contains(&true) {
+            let _ = write_atomic(&mark, b""); // da próxima vez não precisa conferir nada
+        }
     }
     // ícones de patches passados
     for e in std::fs::read_dir(a.dir.join("img")).into_iter().flatten().flatten() {

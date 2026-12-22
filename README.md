@@ -44,13 +44,15 @@ Testes: `cargo test`
 | Arquivo | O que tem |
 | --- | --- |
 | `champs.txt` | posições, dano e características de cada campeão |
-| `draft.go`, `model.go` | sugestões e o aprendizado dos pesos |
-| `buys.go`, `report.go`, `stats.go` | builds, análise das partidas e confiança |
-| `vision.go`, `live.go` | leitura do print e partida atual |
-| `evolve.go` | meta, resumo da partida e evolução |
-| `tray_windows.go` | ícone na bandeja |
-| `local.go` | reconhecimento automático |
-| `update.go` | atualização pelo GitHub |
+| `src/app.rs`, `src/riot.rs` | tarefas de fundo e a API da Riot |
+| `src/agg.rs`, `src/model.rs`, `src/draft.rs` | estatística do elo, aprendizado dos pesos e sugestões |
+| `src/buys.rs`, `src/report.rs`, `src/stats.rs` | builds, análise das partidas e confiança |
+| `src/evolve.rs` | meta, resumo da partida e evolução |
+| `src/vision.rs`, `src/live.rs`, `src/local.rs` | leitura do print, partida atual e reconhecimento automático |
+| `src/server.rs`, `ui/` | servidor local e interface |
+| `src/os_windows.rs` | janela, bandeja, avisos e registro |
+| `src/gob.rs` | abre a estatística gravada até a 0.6.0 |
+| `src/update.rs` | atualização pelo GitHub |
 | `instalador/` | instalador do Windows |
 
 Para publicar uma versão, veja o começo de `.github/workflows/publicar.yml`.
