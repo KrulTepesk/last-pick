@@ -5,7 +5,8 @@
     "titulo": "Chave nova da Riot",
     "itens": [
       {"tipo": "correcao", "texto": "Quando a Riot recusa a chave, o app confere de novo sozinho por 15 minutos em vez de desistir. Chave recém-criada pode demorar a valer."},
-      {"tipo": "melhoria", "texto": "O app mostra o final da chave salva e o motivo da recusa, para você saber se é a chave certa."}
+      {"tipo": "melhoria", "texto": "O app mostra o final da chave salva e o motivo da recusa, para você saber se é a chave certa."},
+      {"tipo": "correcao", "texto": "A descrição pronta para o portal da Riot agora cabe no limite de 1.500 caracteres."}
     ]
   },
   {

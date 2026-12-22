@@ -458,15 +458,20 @@ function openMatch(m) {
 
 /* ---------- ajustes ---------- */
 const SERVERS = {br1: 'Brasil', la1: 'América Latina Norte', la2: 'América Latina Sul', na1: 'América do Norte', euw1: 'Europa Oeste', eun1: 'Europa Nórdica e Leste', tr1: 'Turquia', ru: 'Rússia', me1: 'Oriente Médio', kr: 'Coreia', jp1: 'Japão', oc1: 'Oceania', sg2: 'Sudeste Asiático', tw2: 'Taiwan', vn2: 'Vietnã'};
-const REG = `Personal, non-commercial desktop tool for my own use. It shows my own match history and stats, post-game review of my own games, and aggregated, anonymous champion statistics (win rates, runes, items by role) for my rank. During champion select it shows the picks (typed in, read from a screenshot I took myself, or read from the client) and lists several champion options with reasons. When my own game starts it shows a pre-game card with public data (rank, mastery, recent ranked games) for the players in it.
+const REG = `Last Pick is a free, non-commercial Windows companion app for League of Legends, for my own use. Source: https://github.com/KrulTepesk/last-pick
 
-Local, read-only use of Riot's local APIs (nothing is ever written, no auto-accept, auto-pick, auto-ban or rune import):
-- Live Client Data API: GET /liveclientdata/activeplayername, /liveclientdata/gamestats (map number only) and /liveclientdata/playerlist, read once per game to know champions, teams, positions, summoner spells and the Riot IDs the game itself shows (what the loading screen shows). Visible Riot IDs are looked up with ACCOUNT-V1 to show public rank, mastery and recent ranked games. Players the game shows without a Riot ID (streamer mode) are never looked up. Scores, items, gold, events and timers are not used.
-- League Client (LCU), optional and off by default: GET /lol-champ-select/v1/session, to show the champions, bans and my assigned position in the app. Player names and IDs in that response are ignored. GET /lol-summoner/v1/current-summoner and GET /riotclient/region-locale, only to fill in my own Riot ID and server. GET /lol-gameflow/v1/session, only when SPECTATOR-V5 returns 404 for my own PUUID while I am in a game: the PUUIDs of that same game are used to ask SPECTATOR-V5 for it, and only what SPECTATOR-V5 returns is shown (players it hides stay hidden).
+It shows my match history and post-game review, anonymous champion stats for my rank (win rates, runes, items, matchups), several champion options with reasons in champ select, and a card with public pre-game data (rank, mastery, recent ranked games) when my game starts.
 
-It does not read game memory, does not capture the screen, has no overlay, and does not track anything that happens during the match (no cooldowns, timers, gold or positions). Players with hidden identity stay hidden.
+Riot API: ACCOUNT-V1, LEAGUE-V4, CHAMPION-MASTERY-V4, SPECTATOR-V5 (only the game I am in), MATCH-V5. Static data: Data Dragon.
 
-Endpoints: ACCOUNT-V1 by-riot-id, LEAGUE-V4 entries, CHAMPION-MASTERY-V4 by-champion, SPECTATOR-V5 active-games (my own current game only), MATCH-V5 (ids, match, timeline). Static data from Data Dragon. The API key is entered by the user and stored encrypted on the local machine.`;
+Local APIs, read-only:
+- Live Client Data: activeplayername, gamestats (map number only), playerlist (champions, teams, positions, spells and the Riot IDs the game shows, looked up with ACCOUNT-V1).
+- LCU, optional, off by default. GET only:
+/lol-champ-select/v1/session: picks, bans, my position.
+/lol-summoner/v1/current-summoner and /riotclient/region-locale: my own Riot ID and server.
+/lol-gameflow/v1/session: only if SPECTATOR-V5 returns 404 for my PUUID while I am in a game. PUUIDs of that game are used to ask SPECTATOR-V5 for it, and only its answer is shown.
+
+It never writes to the client or game: no auto-accept, pick, ban or rune import. No memory reading, screen capture, overlay, or tracking of cooldowns, timers, gold or positions. Players hidden by streamer mode stay hidden. The API key is entered by the user and stored encrypted on their PC.`;
 const THEMES = [['petroleo', 'Petróleo', '#0d1a21', '#ffc44d', '#4ecbc4', '#ff7a66'], ['neon', 'Neon', '#0c0a1c', '#b794ff', '#22d3ee', '#ff4d8d'], ['sangue', 'Lua de sangue', '#160a0d', '#ff8a5c', '#6fc9d6', '#ff4b55'], ['noite', 'Noite azul', '#081226', '#7db4ff', '#57e0d0', '#ff7b9c'], ['floresta', 'Floresta élfica', '#0a1610', '#c9dd6a', '#5fd3a4', '#ff8763']];
 function theme(t) {
   const x = THEMES.find(a => a[0] === t) || THEMES[0];
